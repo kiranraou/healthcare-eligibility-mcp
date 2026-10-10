@@ -15,14 +15,20 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from src import db, denials, rules, service
+from src import audit, db, denials, rules, service
 from src.payer.mock_payer import submit_270
+from src.phi import PhiVault
 from src.pipeline import medallion
 from src.seed import ensure_seeded
 from src.x12.common import EB_CODES, FOLLOW_UP_ACTIONS, REJECT_REASONS, SERVICE_TYPES
 from src.x12.x271 import parse_271 as parse_271_text
 
 ensure_seeded()
+audit.set_actor(os.getenv("AUDIT_ACTOR", "mcp-client"))
+
+# Clients of this server are usually LLMs, so patient identifiers leave as tokens by default.
+MASK_PHI = os.getenv("MASK_PHI", "true").lower() != "false"
+vault = PhiVault()
 
 mcp = MCPServer(
     "Healthcare Eligibility MCP",
@@ -31,6 +37,9 @@ mcp = MCPServer(
         "management. Look patients up with find_patient, then use check_patient_eligibility for "
         "the full workflow, or the focused tools (check_benefits, detect_cob, validate_pcp, "
         "identify_denial, recommend_rcm_action). All data is synthetic."
+        + (" Patient names, dates of birth and member IDs appear as PHI-XXXXXXXXXX tokens to protect PHI; "
+           "pass tokens back to tools unchanged and refer to patients by token or patient_id."
+           if MASK_PHI else "")
     ),
 )
 
@@ -40,15 +49,26 @@ INQUIRY = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentH
 
 
 def tool(annotations: ToolAnnotations):
-    """Register an MCP tool whose ValueErrors (unknown patient, bad X12) reach the model as messages."""
+    """Register an MCP tool with PHI tokenization, audit logging, and readable errors.
+
+    Incoming tokens are restored to real values, outgoing identifiers are tokenized,
+    every call is audited, and ValueErrors (unknown patient, bad X12) reach the model as messages.
+    """
 
     def decorator(fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            if MASK_PHI:
+                kwargs = vault.detokenize(kwargs)
+            patient_id = kwargs.get("patient_id")
             try:
-                return fn(*args, **kwargs)
+                result = fn(*args, **kwargs)
             except ValueError as exc:
-                raise ToolError(str(exc)) from exc
+                audit.record(f"mcp_tool:{fn.__name__}", patient_id=patient_id, outcome="error", phi_masked=MASK_PHI)
+                message = str(exc)
+                raise ToolError(vault.tokenize(message) if MASK_PHI else message) from exc
+            audit.record(f"mcp_tool:{fn.__name__}", patient_id=patient_id, phi_masked=MASK_PHI)
+            return vault.tokenize(result) if MASK_PHI else result
 
         return mcp.tool(annotations=annotations)(wrapper)
 
@@ -73,7 +93,7 @@ def hello_eligibility(name: str) -> str:
 
 @tool(annotations=READ_ONLY)
 def find_patient(name: str) -> list[dict[str, Any]]:
-    """Search patients by name (e.g. "John Smith", "Smith"). Returns matching patient records."""
+    """Search patients by name (e.g. "Jane Doe", "Doe", or a PHI token). Returns matching patient records."""
     return [p.model_dump(mode="json") for p in db.find_patients(name)]
 
 
@@ -249,7 +269,13 @@ def payers() -> str:
 @mcp.resource("eligibility://patients/{patient_id}", mime_type="application/json")
 def patient_record(patient_id: str) -> str:
     """A patient's demographics and registered coverage."""
-    return json.dumps(get_patient_coverage(patient_id), indent=2)
+    audit.record("mcp_resource:patient_record", patient_id=patient_id, phi_masked=MASK_PHI)
+    patient, _ = service.resolve(patient_id)
+    record = {
+        "patient": patient.model_dump(mode="json"),
+        "coverages": [c.model_dump(mode="json") for c in db.get_coverages(patient_id)],
+    }
+    return json.dumps(vault.tokenize(record) if MASK_PHI else record, indent=2)
 
 
 @mcp.resource("eligibility://reference/x12-codes", mime_type="application/json")

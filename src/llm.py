@@ -5,7 +5,9 @@ import os
 
 import anthropic
 
+from src import audit
 from src.config import get_settings
+from src.phi import PhiVault
 
 
 def _client_options(api_key: str | None, workspace_id: str | None) -> dict:
@@ -33,7 +35,8 @@ You receive the structured result of an X12 270/271 eligibility check. Explain i
 and billing team: the eligibility status, the root cause of any problem (cite the payer's AAA reject
 code or the rule that fired), the likely denial category and CARC codes, the patient's financial
 responsibility when benefits are known, and the recommended actions with their owners.
-Use only the data provided; if something is unknown, say so. Be concise and use short headed sections."""
+Use only the data provided; if something is unknown, say so. Be concise and use short headed sections.
+Patient identifiers appear as PHI-XXXXXXXXXX tokens to protect patient privacy; use them exactly as given."""
 
 
 class LLMRefusalError(RuntimeError):
@@ -45,9 +48,13 @@ def _text(message) -> str:
 
 
 def explain_eligibility(result: dict, client: anthropic.Anthropic | None = None) -> str:
-    """Turn a service.check_eligibility() result into a plain-language RCM explanation."""
+    """Turn a service.check_eligibility() result into a plain-language RCM explanation.
+
+    Claude only sees tokenized identifiers; the returned text has the real values restored.
+    """
     client = client or make_client()
-    payload = {k: v for k, v in result.items() if k not in ("x12_270", "x12_271")}
+    vault = PhiVault()
+    payload = vault.tokenize({k: v for k, v in result.items() if k not in ("x12_270", "x12_271")})
     message = client.beta.messages.create(
         model=get_settings().anthropic_model,
         max_tokens=16000,
@@ -60,6 +67,9 @@ def explain_eligibility(result: dict, client: anthropic.Anthropic | None = None)
             "content": "Eligibility check result:\n" + json.dumps(payload, indent=2, default=str),
         }],
     )
+    patient_id = (result.get("patient") or {}).get("patient_id")
     if message.stop_reason == "refusal":
+        audit.record("ai_explain", patient_id=patient_id, outcome="refused", phi_sent=False)
         raise LLMRefusalError("Claude declined to explain this eligibility result.")
-    return _text(message)
+    audit.record("ai_explain", patient_id=patient_id, phi_sent=False)
+    return vault.detokenize(_text(message))

@@ -12,13 +12,14 @@ import anthropic
 import pandas as pd
 import streamlit as st
 
-from src import agent, db, llm, service
+from src import agent, audit, db, llm, service
 from src.config import get_settings
 from src.pipeline import medallion
 from src.seed import ensure_seeded
 
 st.set_page_config(page_title="Healthcare Eligibility", page_icon="🩺", layout="wide")
 ensure_seeded()
+audit.set_actor("streamlit")
 settings = get_settings()
 
 # Status colors are reserved for status and always paired with an icon and label.
@@ -100,8 +101,8 @@ with st.sidebar:
     st.caption("All data is synthetic.")
 
 st.title("🩺 Healthcare Eligibility")
-check_tab, worklist_tab, analytics_tab, ai_tab = st.tabs(
-    ["Eligibility check", "Worklist", "Analytics", "AI assistant"]
+check_tab, worklist_tab, analytics_tab, ai_tab, audit_tab = st.tabs(
+    ["Eligibility check", "Worklist", "Analytics", "AI assistant", "Audit log"]
 )
 
 # ---------------------------------------------------------------- eligibility check
@@ -179,6 +180,8 @@ with check_tab:
             st.code(result["x12_271"], language=None)
 
         st.divider()
+        st.caption("🔒 Claude receives this result with names, dates of birth and member IDs replaced by "
+                   "PHI tokens. Real values are restored only on this screen.")
         if st.button("✨ Explain this result with Claude"):
             with st.spinner("Asking Claude…"):
                 try:
@@ -308,7 +311,26 @@ with ai_tab:
             except Exception as exc:
                 st.session_state.agent_answer = None
                 st.error(f"Claude is unavailable: {anthropic_error(exc)}")
+    st.caption("🔒 Your question and every tool result are tokenized before Claude sees them, so Claude "
+               "never receives real names, dates of birth or member IDs.")
     answer = st.session_state.get("agent_answer")
     if answer:
         st.caption("MCP tools called: " + (" → ".join(answer.tool_calls) or "none"))
         st.markdown(answer.answer)
+        with st.expander("What Claude actually saw and wrote (de-identified)"):
+            st.markdown(answer.redacted_answer)
+
+# ---------------------------------------------------------------- audit log
+
+with audit_tab:
+    st.write("Every access to patient data: who, what, when, which patient and the outcome. "
+             "The log stores patient IDs only, never names or other PHI.")
+    entries = audit.read(limit=500)
+    if not entries:
+        st.info("No activity recorded yet. Run an eligibility check to create the first entry.")
+    else:
+        log = pd.DataFrame(entries)
+        columns = [c for c in ("timestamp", "actor", "action", "patient_id", "outcome") if c in log.columns]
+        st.dataframe(log[columns + [c for c in log.columns if c not in columns]],
+                     hide_index=True, use_container_width=True)
+        st.caption(f"Showing the latest {len(entries)} entries from {audit.log_path().name}.")

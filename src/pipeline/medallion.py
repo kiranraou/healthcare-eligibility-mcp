@@ -12,7 +12,7 @@ import argparse
 import json
 from datetime import datetime, timezone
 
-from src import db
+from src import audit, db
 from src.config import Settings, get_settings
 from src.pipeline.sinks import Sink, get_sink
 from src.rules import summarize_benefits
@@ -212,6 +212,7 @@ def run(backend: str | None = None, settings: Settings | None = None) -> dict:
         bronze_rows = load_bronze(sink)
         silver_rows = bronze_to_silver(sink)
         gold = silver_to_gold(sink)
+        audit.record("pipeline_export", backend=sink.name, bronze_rows=bronze_rows, silver_rows=silver_rows)
         return {
             "backend": sink.name,
             "bronze_rows_added": bronze_rows,

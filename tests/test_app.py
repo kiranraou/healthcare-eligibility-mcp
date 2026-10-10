@@ -11,7 +11,7 @@ def _app():
 def test_app_loads_with_patients():
     at = _app()
     assert len(at.sidebar.selectbox[0].options) == 9
-    assert [t.label for t in at.tabs] == ["Eligibility check", "Worklist", "Analytics", "AI assistant"]
+    assert [t.label for t in at.tabs] == ["Eligibility check", "Worklist", "Analytics", "AI assistant", "Audit log"]
 
 
 def test_eligibility_check_shows_input_and_output():

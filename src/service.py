@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import date, timedelta
 
-from src import db, denials, rules
+from src import audit, db, denials, rules
 from src.config import get_settings
 from src.models import Coverage, EligibilityRequest, Patient
 from src.payer.mock_payer import submit_270
@@ -110,6 +110,8 @@ def check_eligibility(patient_id: str, date_of_service: date | None = None,
                               rendering_npi)
     status = rules.overall_status(response, findings)
     analysis = denials.analyze(findings)
+    audit.record("eligibility_check", patient_id=patient_id, payer_id=request.coverage.payer_id,
+                 status=status.value, recorded=save)
 
     transaction_id = None
     if save:

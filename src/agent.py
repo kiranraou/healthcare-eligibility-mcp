@@ -17,8 +17,10 @@ from anthropic.lib.tools.mcp import async_mcp_tool
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from src import audit
 from src.config import PROJECT_ROOT, get_settings
 from src.llm import FALLBACK_BETA, LLMRefusalError, make_async_client
+from src.phi import PhiVault, token_key
 
 AGENT_SYSTEM = """You are an eligibility and revenue cycle management (RCM) agent for a medical group.
 You have MCP tools for patient lookup, X12 270/271 eligibility checks, benefits, coordination of
@@ -28,7 +30,9 @@ Gather facts with the tools before answering; never invent patient, payer or ben
 user names a patient, look them up first. Explain results for front-desk and billing staff: the
 eligibility status, the root cause (cite the payer's AAA reject code or the rule that fired), the
 likely denial category with CARC codes, and the recommended RCM actions with their owners.
-Keep the final answer concise, with short headed sections."""
+Keep the final answer concise, with short headed sections.
+Patient names, dates of birth and member IDs appear as PHI-XXXXXXXXXX tokens to protect patient privacy.
+Pass tokens to tools exactly as written and use them as-is in your answer."""
 
 MAX_TOOL_ROUNDS = 15
 
@@ -37,6 +41,7 @@ MAX_TOOL_ROUNDS = 15
 class AgentResult:
     answer: str
     tool_calls: list[str] = field(default_factory=list)
+    redacted_answer: str = ""  # exactly what Claude wrote, with PHI tokens
 
 
 def server_parameters() -> StdioServerParameters:
@@ -44,14 +49,20 @@ def server_parameters() -> StdioServerParameters:
         command=sys.executable,
         args=[str(PROJECT_ROOT / "server.py")],
         cwd=str(PROJECT_ROOT),
-        env=dict(os.environ),
+        # Share the token key so the server's tokens can be reversed here for display.
+        env={**os.environ, "PHI_TOKEN_KEY": token_key(), "MASK_PHI": "true", "AUDIT_ACTOR": "ai-agent"},
     )
 
 
 async def run_with_session(question: str, session: ClientSession,
                            client: anthropic.AsyncAnthropic | None = None) -> AgentResult:
-    """Answer a question with Claude, using the tools of an initialized MCP session."""
+    """Answer a question with Claude, using the tools of an initialized MCP session.
+
+    The question is tokenized before Claude sees it; the answer is restored for the user.
+    """
     client = client or make_async_client()
+    vault = PhiVault()
+    question = vault.tokenize(question)
     mcp_tools = (await session.list_tools()).tools
     runner = client.beta.messages.tool_runner(
         model=get_settings().anthropic_model,
@@ -75,10 +86,11 @@ async def run_with_session(question: str, session: ClientSession,
         raise RuntimeError("Claude returned no response.")
     if final.stop_reason == "refusal":
         raise LLMRefusalError("Claude declined this request.")
-    answer = "\n".join(b.text for b in final.content if b.type == "text").strip()
+    redacted = "\n".join(b.text for b in final.content if b.type == "text").strip()
     if final.stop_reason == "tool_use":
-        answer += f"\n\n[Stopped after {MAX_TOOL_ROUNDS} tool rounds.]"
-    return AgentResult(answer=answer, tool_calls=tool_calls)
+        redacted += f"\n\n[Stopped after {MAX_TOOL_ROUNDS} tool rounds.]"
+    audit.record("ai_agent_query", tools_called=tool_calls, phi_sent=False)
+    return AgentResult(answer=vault.detokenize(redacted), tool_calls=tool_calls, redacted_answer=redacted)
 
 
 async def ask(question: str, client: anthropic.AsyncAnthropic | None = None) -> AgentResult:

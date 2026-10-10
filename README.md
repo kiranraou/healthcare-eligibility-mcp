@@ -150,6 +150,8 @@ healthcare-eligibility-mcp/
 │   ├── denials.py            # Denial intelligence (category, CARC, RCM actions)
 │   ├── llm.py                # Claude explanation of a result (single call)
 │   ├── agent.py              # Claude agent using this MCP server's tools
+│   ├── phi.py                # PHI tokenization (identifiers never reach the AI)
+│   ├── audit.py              # Audit trail of patient data access
 │   ├── x12/
 │   │   ├── common.py         # Envelope, separators, X12 code tables
 │   │   ├── x270.py           # 270 generator and reader
@@ -159,7 +161,7 @@ healthcare-eligibility-mcp/
 │   └── pipeline/
 │       ├── sinks.py          # SQLite and Databricks SQL backends
 │       └── medallion.py      # Bronze → Silver → Gold
-├── tests/                    # pytest suite (53 tests)
+├── tests/                    # pytest suite (60 tests)
 ├── scripts/smoke_test.py     # HTTP smoke test used by CI
 ├── data/                     # Local SQLite database (generated, git-ignored)
 ├── Dockerfile
@@ -295,6 +297,31 @@ python -m pytest -v
 The suite covers X12 structure and round trips, all nine scenarios, rules, denial analysis, the pipeline (including the SQL sent to Databricks), every MCP tool, resource and prompt, and the AI agent. The agent tests script Claude's replies with a mock HTTP transport while the tool runner, MCP server and workflow run for real.
 
 GitHub Actions runs the tests on every push and pull request, then builds the Docker image and smoke-tests the container over HTTP.
+
+## Security & PHI
+
+All data in this project is synthetic. The code still treats it as PHI, so the same safeguards apply when real data is connected.
+
+### Built in
+
+| Safeguard | How it works |
+|---|---|
+| **PHI tokenization for AI** | Patient names, dates of birth, member IDs and addresses are replaced with tokens such as `PHI-3F9A1C7B2E` before anything reaches Claude: questions, tool results, X12 and explanations. Tokens are reversible HMACs, so when Claude passes a token back to a tool, the MCP server restores the real value and the workflow keeps running. Staff screens show real values. |
+| **De-identified MCP output** | Every MCP tool and patient resource returns tokens instead of identifiers by default (`MASK_PHI=true`). |
+| **Audit trail** | Every eligibility check, MCP tool call, patient record read, AI request and pipeline export is logged with time, actor, action, patient ID and outcome (`data/audit.log`, JSON lines, owner-only file permissions). The log never contains PHI. The Streamlit **Audit log** tab shows it. |
+| **Secrets** | Keys live in `.env` (git-ignored) or are typed into the app for one browser session. Nothing secret is committed. |
+| **Tests** | `tests/test_phi.py` checks that no identifier appears in anything sent to Claude, MCP output or the audit log. |
+
+### Still needed before real patient data
+
+These are deployment and organizational controls the code can't provide on its own:
+
+- **Business Associate Agreements** with Anthropic, Databricks, your clearinghouse and your hosting provider
+- **Authentication and role-based access** for the MCP HTTP endpoint and the Streamlit app
+- **Encryption at rest** for the database and Databricks tables (with Unity Catalog permissions and column masking), and **TLS** on every connection
+- **Retention and deletion policy**, plus monitoring of the audit log
+- **A real clearinghouse connection** in place of the mock payer
+- **A HIPAA risk assessment** covering the whole deployment
 
 ## Roadmap
 
