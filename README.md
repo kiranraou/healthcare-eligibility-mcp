@@ -173,8 +173,9 @@ healthcare-eligibility-mcp/
 │       ├── prior_auth.py     # Orders checked against eligibility, prior auth, referrals
 │       └── pipeline.py       # Ambient Bronze → Silver → Gold
 ├── databricks/
+│   ├── ambient_listening.py  # Notebook: run the ambient pipeline inside Databricks
 │   └── ambient_dashboard.sql # Queries for a Databricks AI/BI dashboard
-├── tests/                    # pytest suite (72 tests)
+├── tests/                    # pytest suite (73 tests)
 ├── scripts/smoke_test.py     # HTTP smoke test used by CI
 ├── data/                     # Local SQLite database (generated, git-ignored)
 ├── Dockerfile
@@ -345,6 +346,22 @@ Only visits without a note are sent to Claude, so reruns cost nothing.
 To see the results in Databricks, open **Catalog → workspace → eligibility** for the tables. For charts, paste the queries in [`databricks/ambient_dashboard.sql`](databricks/ambient_dashboard.sql) into the **SQL Editor**, or add them as datasets in **Dashboards → Create dashboard**.
 
 Speech-to-text and speaker separation are out of scope: the transcripts start where a speech engine would hand off.
+
+#### Run it inside Databricks (GitHub → Git folder)
+
+You can run the ambient pipeline inside Databricks, from a notebook in a Git folder cloned from this repository. Running it that way needs no SQL warehouse token and no laptop.
+
+1. **Link GitHub (private repo only):** in Databricks, open **Settings → Linked accounts → Git integration**, choose **GitHub**, and link your account or paste a GitHub personal access token.
+2. **Clone the repo:** go to **Workspace → Create → Git folder**, paste `https://github.com/kiranraou/healthcare-eligibility-mcp.git`, and choose the branch.
+3. **Store the Claude key as a secret** (one time, with the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/)):
+   ```bash
+   databricks secrets create-scope ambient
+   databricks secrets put-secret ambient anthropic_api_key
+   ```
+4. **Run:** open `databricks/ambient_listening` in the Git folder, attach serverless compute, and click **Run all**. The notebook writes the Delta tables, then shows the Gold tables, the high-severity review queue and one drafted note.
+5. **Update:** after new commits reach GitHub, click the branch name in the Git folder, then **Pull**.
+
+If the notebook can't reach the Claude API (Free Edition may limit outbound internet from serverless compute), run the pipeline from your machine instead: `python -m src.ambient.pipeline --backend databricks`. It writes the same tables.
 
 ### Docker
 

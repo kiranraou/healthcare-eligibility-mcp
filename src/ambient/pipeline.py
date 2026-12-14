@@ -174,11 +174,15 @@ def silver_to_gold(sink: Sink) -> list[str]:
 
 
 def run(backend: str | None = None, settings: Settings | None = None,
-        generate: NoteGenerator | None = None, client: anthropic.Anthropic | None = None) -> dict:
-    """Run Bronze -> Silver -> Gold. generate defaults to Claude (notes.generate_note)."""
+        generate: NoteGenerator | None = None, client: anthropic.Anthropic | None = None,
+        sink: Sink | None = None) -> dict:
+    """Run Bronze -> Silver -> Gold. generate defaults to Claude (notes.generate_note).
+
+    Pass sink to write somewhere other than the backend, e.g. a SparkSink inside a Databricks notebook.
+    """
     generate = generate or (lambda enc: notes.generate_note(enc, client))
     ensure_seeded()  # payer checks read the patients' coverage
-    sink = get_sink(settings or get_settings(), backend)
+    sink = sink or get_sink(settings or get_settings(), backend)
     try:
         bronze_rows = load_bronze(sink)
         silver = bronze_to_silver(sink, generate)
@@ -196,9 +200,10 @@ def run(backend: str | None = None, settings: Settings | None = None,
         sink.close()
 
 
-def read_gold(backend: str | None = None, settings: Settings | None = None) -> dict[str, list[dict]]:
+def read_gold(backend: str | None = None, settings: Settings | None = None,
+              sink: Sink | None = None) -> dict[str, list[dict]]:
     """Return every ambient Gold table (empty lists if the pipeline has not run)."""
-    sink = get_sink(settings or get_settings(), backend)
+    sink = sink or get_sink(settings or get_settings(), backend)
     try:
         result = {}
         for name in GOLD_TABLES:

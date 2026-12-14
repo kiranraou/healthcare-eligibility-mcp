@@ -185,3 +185,30 @@ def test_databricks_sql(monkeypatch):
     assert "pa_required BOOLEAN" in statements and "grounded_pct DOUBLE" in statements
     assert "{" not in statements  # every type placeholder was filled
     assert "CREATE TABLE workspace.eligibility.gold_ambient_payer_worklist AS" in statements
+
+
+def test_spark_sink_in_a_databricks_notebook():
+    from src.pipeline.sinks import SparkSink
+
+    class FakeSpark:
+        def __init__(self):
+            self.calls = []
+
+        def sql(self, sql, args=None):
+            self.calls.append((" ".join(sql.split()), args))
+            return self
+
+        def collect(self):
+            return []
+
+    spark = FakeSpark()
+    sink = SparkSink(spark, "workspace", "eligibility")
+    result = pipeline.run(sink=sink, generate=good_note)
+    assert result["bronze_rows_added"] == 6 and result["backend"] == "databricks"
+
+    sql = [c[0] for c in spark.calls]
+    assert sql[0] == "CREATE SCHEMA IF NOT EXISTS workspace.eligibility"
+    assert any("bronze_ambient_transcripts ( encounter_id STRING" in s for s in sql)
+    inserts = [args for s, args in spark.calls if s.startswith("INSERT INTO workspace.eligibility.bronze")]
+    assert len(inserts) == 6 and inserts[0]["encounter_id"] == "E001"
+    assert pipeline.read_gold(sink=sink) == {name: [] for name in pipeline.GOLD_TABLES}

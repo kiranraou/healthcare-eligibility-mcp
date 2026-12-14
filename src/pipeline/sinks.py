@@ -97,6 +97,36 @@ class DatabricksSink:
         self.conn.close()
 
 
+class SparkSink:
+    """Inside a Databricks notebook: Delta tables through the notebook's own Spark session.
+
+    No SQL warehouse or token is needed. Parameters use Spark's named markers (:name).
+    """
+
+    name = "databricks"
+    types = DatabricksSink.types
+
+    def __init__(self, spark: Any, catalog: str, schema: str):
+        self.spark, self.catalog, self.schema = spark, catalog, schema
+        self.execute(f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema}")
+
+    def table(self, name: str) -> str:
+        return f"{self.catalog}.{self.schema}.{name}"
+
+    def execute(self, sql: str, params: dict[str, Any] | None = None) -> None:
+        self.spark.sql(sql.format(**self.types), args=params or None)
+
+    def executemany(self, sql: str, rows: list[dict[str, Any]]) -> None:
+        for row in rows:  # small batches (one visit's notes, flags, orders)
+            self.spark.sql(sql, args=row)
+
+    def query(self, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        return [r.asDict() for r in self.spark.sql(sql, args=params or None).collect()]
+
+    def close(self) -> None:
+        pass  # the notebook owns the Spark session
+
+
 def get_sink(settings: Settings, backend: str | None = None) -> Sink:
     """backend: 'sqlite', 'databricks', or None to use Databricks when configured."""
     use_databricks = backend == "databricks" or (backend is None and settings.databricks_enabled)
