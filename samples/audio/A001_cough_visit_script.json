@@ -1,0 +1,107 @@
+[
+  {
+    "turn": 1,
+    "speaker": "DOCTOR",
+    "text": "Good morning, Sarah. What brings you in today?"
+  },
+  {
+    "turn": 2,
+    "speaker": "PATIENT",
+    "text": "Hi doctor. I've had a bad cough for about ten days, and a fever for the last three nights."
+  },
+  {
+    "turn": 3,
+    "speaker": "DOCTOR",
+    "text": "Are you bringing up any phlegm?"
+  },
+  {
+    "turn": 4,
+    "speaker": "PATIENT",
+    "text": "Yes, it's thick and kind of yellow."
+  },
+  {
+    "turn": 5,
+    "speaker": "DOCTOR",
+    "text": "Any chest pain or shortness of breath?"
+  },
+  {
+    "turn": 6,
+    "speaker": "PATIENT",
+    "text": "No chest pain. I get a little short of breath when I climb the stairs."
+  },
+  {
+    "turn": 7,
+    "speaker": "DOCTOR",
+    "text": "Do you have asthma or any lung problems?"
+  },
+  {
+    "turn": 8,
+    "speaker": "PATIENT",
+    "text": "Not me, but my mother has asthma."
+  },
+  {
+    "turn": 9,
+    "speaker": "DOCTOR",
+    "text": "Do you smoke?"
+  },
+  {
+    "turn": 10,
+    "speaker": "PATIENT",
+    "text": "No, I've never smoked."
+  },
+  {
+    "turn": 11,
+    "speaker": "DOCTOR",
+    "text": "What medicines are you taking right now?"
+  },
+  {
+    "turn": 12,
+    "speaker": "PATIENT",
+    "text": "Just lisinopril, ten milligrams every morning, for my blood pressure."
+  },
+  {
+    "turn": 13,
+    "speaker": "DOCTOR",
+    "text": "Okay. Your temperature is one hundred and one point two, and your oxygen level is ninety five percent."
+  },
+  {
+    "turn": 14,
+    "speaker": "DOCTOR",
+    "text": "When I listen, I hear crackles in the lower part of your left lung."
+  },
+  {
+    "turn": 15,
+    "speaker": "DOCTOR",
+    "text": "I think this is pneumonia. I'd like a chest X-ray today to confirm it."
+  },
+  {
+    "turn": 16,
+    "speaker": "DOCTOR",
+    "text": "I'm starting you on amoxicillin, one thousand milligrams, three times a day, for seven days."
+  },
+  {
+    "turn": 17,
+    "speaker": "DOCTOR",
+    "text": "Keep taking your lisinopril as usual."
+  },
+  {
+    "turn": 18,
+    "speaker": "PATIENT",
+    "text": "Okay. Is there anything else I should do?"
+  },
+  {
+    "turn": 19,
+    "speaker": "DOCTOR",
+    "text": "Drink plenty of fluids and rest. If you have trouble breathing or the fever goes above one hundred and three, go to urgent care."
+  },
+  {
+    "turn": 20,
+    "speaker": "DOCTOR",
+    "text": "Let's follow up in one week."
+  },
+  {
+    "turn": 21,
+    "speaker": "PATIENT",
+    "text": "Thank you, doctor."
+  }
+]
