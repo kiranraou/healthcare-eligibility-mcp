@@ -89,7 +89,7 @@ async def test_agent_answers_with_mcp_tools():
     assert "invalid member ID" in result.answer
 
     first, second, third = claude.requests
-    assert len(first["tools"]) == 16
+    assert len(first["tools"]) == 21
     assert first["system"] == agent.AGENT_SYSTEM
     # Claude's tool calls were executed against the MCP server and the results sent back.
     find_result = second["messages"][-1]["content"][0]

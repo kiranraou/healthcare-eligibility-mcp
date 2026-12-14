@@ -11,7 +11,8 @@ def _app():
 def test_app_loads_with_patients():
     at = _app()
     assert len(at.sidebar.selectbox[0].options) == 9
-    assert [t.label for t in at.tabs] == ["Eligibility check", "Worklist", "Analytics", "AI assistant", "Audit log"]
+    assert [t.label for t in at.tabs] == ["Eligibility check", "Worklist", "Analytics", "Ambient listening",
+                                      "AI assistant", "Audit log"]
 
 
 def test_eligibility_check_shows_input_and_output():
@@ -49,3 +50,24 @@ def test_sidebar_offers_bring_your_own_keys(monkeypatch):
     labels = [t.label for t in at.sidebar.text_input]
     assert {"Anthropic API key", "Databricks token", "Databricks HTTP path"} <= set(labels)
     assert any("Your API keys" in w.value for w in at.warning)
+
+
+def test_ambient_note_and_pipeline(monkeypatch):
+    from src.ambient import notes
+    from tests.test_ambient import E002_NOTE, good_note
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(notes, "generate_note",
+                        lambda enc, client=None: E002_NOTE if enc["encounter_id"] == "E002" else good_note(enc))
+    at = _app()
+    visit = next(s for s in at.selectbox if s.label == "Visit")
+    visit.select("E002").run()
+    next(b for b in at.button if b.label == "Draft the note").click().run()
+    assert not at.exception
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Grounded in transcript"] == "100%"
+    assert any("FAMILY_HISTORY_AS_DIAGNOSIS" in d.value.to_string() for d in at.dataframe)
+
+    next(b for b in at.button if b.label == "Run ambient pipeline").click().run()
+    assert not at.exception
+    assert any("6 notes drafted" in s.value for s in at.success)

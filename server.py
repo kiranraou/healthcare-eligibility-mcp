@@ -16,6 +16,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from src import audit, db, denials, rules, service
+from src.ambient import encounters, notes
+from src.ambient import pipeline as ambient_pipeline
 from src.payer.mock_payer import submit_270
 from src.phi import PhiVault
 from src.pipeline import medallion
@@ -36,7 +38,9 @@ mcp = MCPServer(
         "Tools for healthcare insurance eligibility verification (X12 270/271) and revenue cycle "
         "management. Look patients up with find_patient, then use check_patient_eligibility for "
         "the full workflow, or the focused tools (check_benefits, detect_cob, validate_pcp, "
-        "identify_denial, recommend_rcm_action). All data is synthetic."
+        "identify_denial, recommend_rcm_action). Ambient listening tools turn recorded visit "
+        "transcripts into draft clinical notes (list_ambient_encounters, generate_visit_note). "
+        "All data is synthetic."
         + (" Patient names, dates of birth and member IDs appear as PHI-XXXXXXXXXX tokens to protect PHI; "
            "pass tokens back to tools unchanged and refer to patients by token or patient_id."
            if MASK_PHI else "")
@@ -240,6 +244,45 @@ def get_eligibility_analytics(backend: str | None = None) -> dict[str, Any]:
     Run run_medallion_pipeline first to refresh.
     """
     return medallion.read_gold(backend)
+
+
+@tool(annotations=READ_ONLY)
+def list_ambient_encounters() -> list[dict[str, Any]]:
+    """List the recorded ambient visits (encounter_id, patient, specialty, scenario)."""
+    return encounters.list_encounters()
+
+
+@tool(annotations=READ_ONLY)
+def get_visit_transcript(encounter_id: str) -> dict[str, Any]:
+    """Return the diarized transcript (numbered turns with speaker) of one ambient visit."""
+    return encounters.get_encounter(encounter_id)
+
+
+@tool(annotations=INQUIRY)
+def generate_visit_note(encounter_id: str) -> dict[str, Any]:
+    """Draft the clinical note for one ambient visit with Claude, then run the safety checks
+    (grounding, dose, laterality, sound-alike drugs, family history, MEAT) and the payer checks
+    (eligibility, prior authorization, referral) on what was ordered. The doctor must review the draft.
+    """
+    return ambient_pipeline.process_encounter(encounters.get_encounter(encounter_id), notes.generate_note)
+
+
+@tool(annotations=INQUIRY)
+def run_ambient_pipeline(backend: str | None = None) -> dict[str, Any]:
+    """Load ambient visit transcripts into Bronze, draft notes into Silver, and rebuild Gold.
+
+    Only visits without a note are sent to Claude. backend: "sqlite" or "databricks".
+    """
+    return ambient_pipeline.run(backend)
+
+
+@tool(annotations=READ_ONLY)
+def get_ambient_analytics(backend: str | None = None) -> dict[str, Any]:
+    """Return ambient Gold tables: note quality by specialty, safety flag summary, payer worklist.
+
+    Run run_ambient_pipeline first to refresh.
+    """
+    return ambient_pipeline.read_gold(backend)
 
 
 # ---------------------------------------------------------------- resources

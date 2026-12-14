@@ -13,6 +13,8 @@ import pandas as pd
 import streamlit as st
 
 from src import agent, audit, db, llm, service
+from src.ambient import encounters, notes
+from src.ambient import pipeline as ambient_pipeline
 from src.config import get_settings
 from src.pipeline import medallion
 from src.seed import ensure_seeded
@@ -101,8 +103,8 @@ with st.sidebar:
     st.caption("All data is synthetic.")
 
 st.title("🩺 Healthcare Eligibility")
-check_tab, worklist_tab, analytics_tab, ai_tab, audit_tab = st.tabs(
-    ["Eligibility check", "Worklist", "Analytics", "AI assistant", "Audit log"]
+check_tab, worklist_tab, analytics_tab, ambient_tab, ai_tab, audit_tab = st.tabs(
+    ["Eligibility check", "Worklist", "Analytics", "Ambient listening", "AI assistant", "Audit log"]
 )
 
 # ---------------------------------------------------------------- eligibility check
@@ -286,6 +288,125 @@ with analytics_tab:
             for name, rows in gold.items():
                 st.markdown(f"`{name}`")
                 st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+
+# ---------------------------------------------------------------- ambient listening
+
+FLAG = {"high": "🔴 High", "warning": "🟠 Warning", "info": "ℹ️ Info"}
+SECTION_TITLES = {
+    "CHIEF_COMPLAINT": "Chief complaint", "HPI": "History of present illness", "ROS": "Review of systems",
+    "HISTORY": "Past, family & social history", "EXAM": "Exam", "ASSESSMENT": "Assessment", "PLAN": "Plan",
+}
+
+with ambient_tab:
+    st.write(
+        "Ambient listening: the visit conversation (already transcribed, with speakers) goes to Claude, "
+        "which drafts the clinical note. Safety checks then flag lines the doctor must verify, and every "
+        "order is checked against eligibility and prior authorization."
+    )
+    visits = {e["encounter_id"]: e for e in encounters.list_encounters()}
+    encounter_id = st.selectbox(
+        "Visit", list(visits),
+        format_func=lambda e: f"{e} · {labels[visits[e]['patient_id']]} · {visits[e]['specialty']}",
+    )
+    encounter = encounters.get_encounter(encounter_id)
+    st.caption(f"Scenario: {encounter['scenario']}")
+
+    left, right = st.columns([2, 3])
+    with left:
+        st.markdown("**Conversation**")
+        icons = {"DOCTOR": "🩺", "PATIENT": "🧑", "INTERPRETER": "🗣️", "FAMILY": "👪"}
+        for turn in encounter["turns"]:
+            with st.chat_message(turn["speaker"].lower(), avatar=icons.get(turn["speaker"])):
+                st.markdown(f"**[{turn['turn']}] {turn['speaker'].title()}:** {turn['text']}")
+
+    with right:
+        if not has_anthropic_key:
+            st.warning("Paste your Anthropic API key in the sidebar under **🔑 Your API keys** "
+                       "(or set ANTHROPIC_API_KEY in .env) to draft notes.")
+        if st.button("Draft the note", type="primary", disabled=not has_anthropic_key):
+            client = llm.make_client(anthropic_key or None, workspace_id or None)
+            with st.spinner("Claude is drafting the note…"):
+                try:
+                    st.session_state.ambient = {
+                        encounter_id: ambient_pipeline.process_encounter(
+                            encounter, lambda enc: notes.generate_note(enc, client))
+                    }
+                except Exception as exc:
+                    st.error(f"Could not draft the note: {anthropic_error(exc)}")
+        drafted = (st.session_state.get("ambient") or {}).get(encounter_id)
+        if drafted:
+            note, checks, payer = drafted["note"], drafted["checks"], drafted["payer"]
+            flags = sorted(checks["flags"], key=lambda f: ["high", "warning", "info"].index(f["severity"]))
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Grounded in transcript", f"{checks['grounded_pct']:.0f}%")
+            m2.metric("Lines to verify", sum(f["severity"] != "info" for f in flags))
+            m3.metric("Eligibility", status_label(payer["eligibility_status"]))
+            if flags:
+                st.markdown("**Review before signing**")
+                st.dataframe(pd.DataFrame([{"Severity": FLAG[f["severity"]], "Check": f["flag_type"],
+                                            "Detail": f["detail"]} for f in flags]),
+                             hide_index=True, use_container_width=True)
+            st.markdown("**Draft note** · spoken: " + (", ".join(note.get("spoken_languages", [])) or "—"))
+            for section, title in SECTION_TITLES.items():
+                lines = [s for s in note.get("statements", []) if s["section"] == section]
+                if lines:
+                    st.markdown(f"*{title}*")
+                    st.markdown("\n".join(f"- {s['text']} <sub>turn {', '.join(map(str, s['evidence_turns']))}"
+                                          "</sub>" for s in lines), unsafe_allow_html=True)
+            if note.get("diagnoses"):
+                st.markdown("*Diagnoses (suggested codes)*")
+                st.dataframe(pd.DataFrame([{"ICD-10": d["icd10"], "Diagnosis": d["description"],
+                                            "Status": d["status"], "MEAT": ", ".join(d["meat"]),
+                                            "Said": d["evidence_quote"]} for d in note["diagnoses"]]),
+                             hide_index=True, use_container_width=True)
+            if note.get("medications"):
+                st.markdown("*Medications*")
+                st.dataframe(pd.DataFrame([{"Action": m["action"], "Drug": m["name"], "Dose": m["dose"],
+                                            "Frequency": m["frequency"], "Said": m["evidence_quote"]}
+                                           for m in note["medications"]]),
+                             hide_index=True, use_container_width=True)
+            if payer["orders"]:
+                st.markdown("*Orders and payer checks*")
+                st.dataframe(pd.DataFrame([{"CPT": o["cpt"], "Order": o["description"],
+                                            "Prior auth": "Yes" if o["pa_required"] else "No",
+                                            "Next action": o["next_action"]} for o in payer["orders"]]),
+                             hide_index=True, use_container_width=True)
+            summary = note.get("patient_summary") or {}
+            if summary.get("text"):
+                with st.expander(f"After-visit summary for the patient ({summary.get('language', '')})"):
+                    st.write(summary["text"])
+            st.caption("⚠️ AI draft. The doctor reviews, edits and signs; they remain the author.")
+
+    st.divider()
+    st.markdown("**Ambient pipeline (Bronze → Silver → Gold)**")
+    a_backends = ["sqlite"] + (["databricks"] if settings.databricks_enabled else [])
+    a_backend = st.radio("Backend", a_backends, horizontal=True, key="ambient_backend",
+                         format_func={"sqlite": "Local SQLite", "databricks": "Databricks (Delta)"}.get)
+    if st.button("Run ambient pipeline", disabled=not has_anthropic_key,
+                 help="Drafts a note for every visit that has none yet (one Claude call per visit)."):
+        with st.spinner(f"Drafting notes and loading {a_backend}…"):
+            try:
+                summary = ambient_pipeline.run(
+                    a_backend, settings, client=llm.make_client(anthropic_key or None, workspace_id or None))
+                st.success(f"Bronze +{summary['bronze_rows_added']} transcripts, "
+                           f"{len(summary['notes_added'])} notes drafted, Gold rebuilt.")
+                for eid, error in summary["failed"].items():
+                    st.error(f"{eid}: {error}")
+            except Exception as exc:
+                st.error(f"Pipeline failed: {anthropic_error(exc)}")
+    try:
+        a_gold = ambient_pipeline.read_gold(a_backend, settings)
+    except Exception as exc:
+        a_gold = None
+        st.error(f"Could not read Gold tables: {exc}")
+    if a_gold is not None and not a_gold["gold_ambient_quality"]:
+        st.info("No ambient Gold data yet. Run the ambient pipeline.")
+    elif a_gold is not None:
+        for name, title in (("gold_ambient_quality", "Note quality by specialty"),
+                            ("gold_ambient_flag_summary", "Safety flags"),
+                            ("gold_ambient_payer_worklist", "Payer worklist (orders needing action)")):
+            st.markdown(f"*{title}* · `{name}`")
+            st.dataframe(pd.DataFrame(a_gold[name]), hide_index=True, use_container_width=True)
 
 # ---------------------------------------------------------------- AI assistant
 

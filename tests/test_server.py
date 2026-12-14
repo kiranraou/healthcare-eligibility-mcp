@@ -10,6 +10,8 @@ EXPECTED_TOOLS = {
     "validate_eligibility_request", "generate_270", "submit_eligibility", "parse_271",
     "check_patient_eligibility", "check_benefits", "detect_cob", "validate_pcp", "identify_denial",
     "recommend_rcm_action", "run_medallion_pipeline", "get_eligibility_analytics",
+    "list_ambient_encounters", "get_visit_transcript", "generate_visit_note", "run_ambient_pipeline",
+    "get_ambient_analytics",
 }
 
 
@@ -93,3 +95,12 @@ async def test_prompt(mcp_server):
     async with Client(mcp_server) as client:
         prompt = await client.get_prompt("denial_root_cause", {"patient_name": "John Smith"})
         assert "find_patient" in prompt.messages[0].content.text
+
+
+async def test_ambient_transcript_is_masked(mcp_server):
+    async with Client(mcp_server) as client:
+        visits = (await client.call_tool("list_ambient_encounters", {})).structured_content["result"]
+        assert len(visits) == 6
+        transcript = (await client.call_tool("get_visit_transcript", {"encounter_id": "E003"})).structured_content
+        first = transcript["turns"][0]["text"]
+        assert first.startswith("PHI-") and "John" not in first

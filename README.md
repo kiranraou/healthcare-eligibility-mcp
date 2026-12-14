@@ -114,6 +114,11 @@ The mock payer keeps its own enrollment file, separate from the provider's regis
 | `recommend_rcm_action(patient_id)` | Prioritized RCM actions with owners |
 | `run_medallion_pipeline(backend?)` | Bronze → Silver → Gold (SQLite or Databricks) |
 | `get_eligibility_analytics(backend?)` | Gold tables: payer performance, denial categories, latest status |
+| `list_ambient_encounters()` | Recorded ambient visits (patient, specialty, scenario) |
+| `get_visit_transcript(encounter_id)` | Diarized transcript of one visit |
+| `generate_visit_note(encounter_id)` | Claude drafts the note, then safety and payer checks run on it |
+| `run_ambient_pipeline(backend?)` | Ambient Bronze → Silver → Gold (SQLite or Databricks) |
+| `get_ambient_analytics(backend?)` | Ambient Gold tables: note quality, safety flags, payer worklist |
 | `hello_eligibility(name)` | Connectivity test |
 
 ### Resources
@@ -158,10 +163,18 @@ healthcare-eligibility-mcp/
 │   │   └── x271.py           # 271 builder and parser
 │   ├── payer/
 │   │   └── mock_payer.py     # Mock payer answering 270s from its enrollment file
-│   └── pipeline/
-│       ├── sinks.py          # SQLite and Databricks SQL backends
-│       └── medallion.py      # Bronze → Silver → Gold
-├── tests/                    # pytest suite (60 tests)
+│   ├── pipeline/
+│   │   ├── sinks.py          # SQLite and Databricks SQL backends
+│   │   └── medallion.py      # Bronze → Silver → Gold
+│   └── ambient/
+│       ├── encounters.py     # Synthetic visit transcripts (multilingual, interpreter, code-switching)
+│       ├── notes.py          # Claude drafts a structured, evidence-linked clinical note
+│       ├── safety.py         # Checks: grounding, doses, laterality, sound-alike drugs, MEAT
+│       ├── prior_auth.py     # Orders checked against eligibility, prior auth, referrals
+│       └── pipeline.py       # Ambient Bronze → Silver → Gold
+├── databricks/
+│   └── ambient_dashboard.sql # Queries for a Databricks AI/BI dashboard
+├── tests/                    # pytest suite (72 tests)
 ├── scripts/smoke_test.py     # HTTP smoke test used by CI
 ├── data/                     # Local SQLite database (generated, git-ignored)
 ├── Dockerfile
@@ -279,6 +292,59 @@ python -m src.pipeline.medallion --backend databricks   # Delta tables in Databr
 4. Put all three values in `.env` (`DATABRICKS_SERVER_HOSTNAME`, `DATABRICKS_HTTP_PATH`, `DATABRICKS_TOKEN`). Tables are created in `workspace.eligibility` by default.
 
 When Databricks is configured, `run_medallion_pipeline` uses it by default.
+
+### Ambient listening (AI clinical documentation)
+
+Ambient listening tools such as DAX Copilot listen to the doctor-patient conversation and draft the clinical note. This module builds the part after speech-to-text: a diarized transcript goes in, and a reviewed, payer-checked draft note comes out.
+
+```
+Visit transcript (speakers, numbered turns, any language)
+        │
+        ▼
+ Claude drafts the note (structured JSON) ── every line cites the turn and the exact words said
+        │
+        ▼
+ Safety checks ──► ungrounded text, doses never said, wrong body side, sound-alike drugs,
+        │          family history or negated findings coded as diagnoses, codes without MEAT
+        ▼
+ Payer checks ──► live 270/271 eligibility, prior authorization, HMO referral, per order
+        │
+        ▼
+ Doctor reviews and signs (Streamlit "Ambient listening" tab)
+        │
+        ▼
+ Bronze → Silver → Gold on SQLite or Databricks Free Edition
+```
+
+| Visit | Patient | What it tests |
+|---|---|---|
+| E001 | Maria Garcia | Spanish conversation; note in English, summary in Spanish; knee MRI needs prior auth |
+| E002 | David Brown | "No chest pain" and the father's heart attack must not become diagnoses; HMO referral |
+| E003 | John Smith | Hydralazine vs hydroxyzine; dose changes; diabetes with CKD (HCC); eligibility rejected |
+| E004 | Linda Williams | French via an interpreter; lumbar MRI; Medicare is primary (COB) |
+| E005 | James Davis | Hindi-English code-switching in one sentence |
+| E006 | Robert Johnson | Echo and stress test ordered, but the plan has terminated |
+
+```bash
+python -m src.ambient.pipeline --backend sqlite       # local tables
+python -m src.ambient.pipeline --backend databricks   # Delta tables in Databricks Free Edition
+```
+
+Only visits without a note are sent to Claude, so reruns cost nothing.
+
+| Layer | Table | Content |
+|---|---|---|
+| Bronze | `bronze_ambient_transcripts` | Raw transcripts, one row per visit |
+| Silver | `silver_ambient_notes` | Draft note (JSON), languages, grounding %, flag counts, eligibility |
+| Silver | `silver_ambient_flags` | One row per safety flag |
+| Silver | `silver_ambient_orders` | Orders with prior auth, referral and next action |
+| Gold | `gold_ambient_quality` | Grounding and flags by specialty |
+| Gold | `gold_ambient_flag_summary` | Flags by type and severity |
+| Gold | `gold_ambient_payer_worklist` | Orders that need prior auth, a referral or an eligibility fix |
+
+To see the results in Databricks, open **Catalog → workspace → eligibility** for the tables. For charts, paste the queries in [`databricks/ambient_dashboard.sql`](databricks/ambient_dashboard.sql) into the **SQL Editor**, or add them as datasets in **Dashboards → Create dashboard**.
+
+Speech-to-text and speaker separation are out of scope: the transcripts start where a speech engine would hand off.
 
 ### Docker
 
