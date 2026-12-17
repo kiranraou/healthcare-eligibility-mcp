@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "agentic_clinic",
+      "front_man": "clinic_scribe",
+      "aliases": [
+        "agentic_clinic",
+        "clinic_scribe"
+      ],
+      "url": "agentic_clinic"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

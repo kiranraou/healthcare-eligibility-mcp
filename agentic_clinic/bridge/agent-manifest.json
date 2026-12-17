@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "agentic_clinic"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

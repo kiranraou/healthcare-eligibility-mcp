@@ -1,0 +1,81 @@
+{
+  "brand": "Agentic Clinic Ambient Scribe",
+  "networks": [
+    {
+      "name": "agentic_clinic",
+      "front_man": "clinic_scribe",
+      "hocon": "./agentic_clinic.network.json",
+      "description": "Draft a grounded SOAP note from an ambient visit transcript, have it safety-checked, check coverage and prior authorization, and sign it after you confirm.",
+      "tags": [
+        "agentified-website",
+        "healthcare",
+        "ambient-scribe"
+      ],
+      "sample_queries": [
+        "Summarize visit V001 and draft a SOAP note with evidence for every statement.",
+        "Does the MRI for visit V002 need prior authorization?",
+        "Sign the note for V001. I'm Dr. Rivera.",
+        "Submit the claim for V002 and send the prescription to the pharmacy."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "agentic_clinic",
+    "front_man": "clinic_scribe",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0f5e73"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "agentic_clinic",
+        "front_man": "clinic_scribe",
+        "aliases": [
+          "agentic_clinic",
+          "clinic_scribe"
+        ],
+        "url": "agentic_clinic"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_clinic_state",
+      "get_visit_transcript",
+      "check_coverage",
+      "save_note_draft",
+      "sign_note"
+    ]
+  }
+}
