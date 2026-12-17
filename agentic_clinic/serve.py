@@ -1,12 +1,13 @@
 """Serve this agentic site's static files, with the CORS header the agentic-web spec needs.
 
 Used by the Databricks App (app.yaml) and for local testing:
-    python serve.py            # http://localhost:8000
-Databricks Apps sets DATABRICKS_APP_PORT; locally PORT or 8000 is used.
+    python serve.py 8080       # then open http://127.0.0.1:8080/
+Port: the first argument, else DATABRICKS_APP_PORT (set by Databricks Apps), else PORT, else 8000.
 """
 import functools
 import http.server
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -27,9 +28,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
-    port = int(os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
+    port = int((sys.argv[1] if len(sys.argv) > 1 else None) or os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
     handler = functools.partial(Handler, directory=HERE)
-    print(f"Serving {HERE} on port {port}")
+    print(f"Serving {HERE} on port {port}. Press Ctrl+C to stop.")
     http.server.ThreadingHTTPServer(("0.0.0.0", port), handler).serve_forever()
 
 
