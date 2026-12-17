@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "cedar_hollow_health_plan",
+      "front_man": "health_plan_assistant",
+      "aliases": [
+        "cedar_hollow_health_plan",
+        "health_plan_assistant"
+      ],
+      "url": "cedar_hollow_health_plan"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

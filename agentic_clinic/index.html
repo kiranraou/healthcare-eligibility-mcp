@@ -12,7 +12,7 @@
   <body>
     <header>
       <a class="brand" href="#">Cedar Hollow <span>Family Clinic</span></a>
-      <nav aria-label="Main navigation"><a href="#visit">Visit</a><a href="#note">Note</a><a href="#coverage">Coverage</a><a href="#assistant">Ambient scribe</a></nav>
+      <nav aria-label="Main navigation"><a href="#visit">Visit</a><a href="#note">Note</a><a href="#coverage">Prior auth</a><a href="#assistant">Ambient scribe</a></nav>
     </header>
     <main>
       <section class="intro" aria-labelledby="welcome">
@@ -65,24 +65,12 @@
 
       <section id="coverage" aria-labelledby="coverage-heading">
         <h2 id="coverage-heading">Coverage and prior authorization</h2>
-        <p id="coverage-help" class="muted">Checks the selected visit's synthetic health plan: member status, office-visit copay and whether a procedure needs prior authorization. It does not submit claims or prior-authorization requests.</p>
-        <form id="coverage-form">
-          <label for="coverage-cpt">Procedure</label>
-          <select id="coverage-cpt">
-            <option value="99213">99213 · Office visit</option>
-            <option value="71046">71046 · Chest X-ray</option>
-            <option value="71250">71250 · CT chest</option>
-            <option value="73721">73721 · MRI knee</option>
-            <option value="72148">72148 · MRI lumbar spine</option>
-          </select>
-          <button id="check-coverage" type="submit">Check coverage</button>
-        </form>
-        <p id="coverage-result" role="status"></p>
+        <p id="plan-partner-note">Coverage and prior-authorization rules belong to each visit's health plan. Our scribe asks <a id="plan-partner-link" href="http://localhost:8081/">Cedar Hollow Health Plan</a>'s own agent, after you agree, sending only the plan, the procedure code and clinical facts, never the patient's name or IDs. Prior-authorization requests are submitted on the health plan's page.</p>
       </section>
 
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
         <h2 id="assistant-heading">Ask the ambient scribe</h2>
-        <p>The scribe reads a visit transcript, drafts a grounded SOAP note with evidence, has a safety reviewer check it, saves the draft, checks coverage and prior authorization, and asks you to confirm before it signs a note.</p>
+        <p>The scribe reads a visit transcript, drafts a grounded SOAP note with evidence, has a safety reviewer check it, saves the draft, asks Cedar Hollow Health Plan's agent about prior authorization after you agree, and asks you to confirm before it signs a note.</p>
         <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
         <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
         <div id="agent-app">

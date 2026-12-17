@@ -935,15 +935,6 @@ class AgentifiedSiteTest {
   }
 
   /**
-   * The coverage read gives the synthetic plan's prior-authorization rule.
-   */
-  static async testCoverageRead() {
-    assert.equal(App.page.checkCoverage("V002", "73721").priorAuthRequired, true);
-    assert.equal(App.page.checkCoverage("V001", "71046").priorAuthRequired, false);
-    assert.equal(App.page.checkCoverage("V001", "00000").ok, false);
-  }
-
-  /**
    * A draft with open flags can be signed only after the dialog shows those flags.
    */
   static async testFlaggedDraftShowsFlagsInDialog() {
@@ -1011,6 +1002,5 @@ test("the consent card gets focus, and focus then returns to the chat", Agentifi
 test("a visitor typing in the page's form keeps focus when a consent card appears", AgentifiedSiteTest.testConsentLeavesFocusInThePage);
 // This one changes the page for good, so it runs last.
 test("an approved irreversible call stores the record", AgentifiedSiteTest.testApprovedIrreversibleCall);
-test("the coverage check gives the plan rule", AgentifiedSiteTest.testCoverageRead);
 test("the sign-off dialog lists a draft's open safety flags", AgentifiedSiteTest.testFlaggedDraftShowsFlagsInDialog);
 test("the chat asks for a key only when the site needs one from the visitor", AgentifiedSiteTest.testNeedsKey);

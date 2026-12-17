@@ -1,4 +1,4 @@
-"""Serve the Agentic Clinic static site, with the CORS header the agentic-web spec needs.
+"""Serve this agentic site's static files, with the CORS header the agentic-web spec needs.
 
 Used by the Databricks App (app.yaml) and for local testing:
     python serve.py            # http://localhost:8000
@@ -20,6 +20,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
+        if self.path.split("?")[0].endswith("/runtime/sandbox-worker.js"):
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 

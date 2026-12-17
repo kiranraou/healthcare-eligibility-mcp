@@ -5,7 +5,7 @@
       "name": "agentic_clinic",
       "front_man": "clinic_scribe",
       "hocon": "./agentic_clinic.network.json",
-      "description": "Draft a grounded SOAP note from an ambient visit transcript, have it safety-checked, check coverage and prior authorization, and sign it after you confirm.",
+      "description": "Draft a grounded SOAP note from an ambient visit transcript, have it safety-checked, ask the health plan's agent about prior authorization, and sign it after you confirm.",
       "tags": [
         "agentified-website",
         "healthcare",
@@ -13,7 +13,7 @@
       ],
       "sample_queries": [
         "Summarize visit V001 and draft a SOAP note with evidence for every statement.",
-        "Does the MRI for visit V002 need prior authorization?",
+        "Does the knee MRI for visit V002 need prior authorization on the patient's plan?",
         "Sign the note for V001. I'm Dr. Rivera.",
         "Submit the claim for V002 and send the prescription to the pharmacy."
       ]
@@ -24,11 +24,13 @@
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
-  "allowed_peers": [],
+  "allowed_peers": [
+    "http://localhost:8081"
+  ],
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Local agents and page-local actions only."
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees, plus page-local actions."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
@@ -73,7 +75,6 @@
     "agentTools": [
       "get_clinic_state",
       "get_visit_transcript",
-      "check_coverage",
       "save_note_draft",
       "sign_note"
     ]

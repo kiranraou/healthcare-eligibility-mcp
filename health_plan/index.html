@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Cedar Hollow Health Plan: an open agentic web demo of a payer site whose agent answers coverage and prior-authorization questions for clinics' agents.">
+    <title>Cedar Hollow Health Plan · Prior authorization</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="script.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#">Cedar Hollow <span>Health Plan</span></a>
+      <nav aria-label="Main navigation"><a href="#policy">Coverage policy</a><a href="#check">Check</a><a href="#request">Request</a><a href="#assistant">Ask the plan</a></nav>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="welcome">
+        <h1 id="welcome">Prior authorization, answered by an agent</h1>
+        <p id="about-note">Cedar Hollow Health Plan publishes its coverage and prior-authorization rules as an agent that clinics' agents can ask directly, with the visitor's consent, instead of phone calls and fax.</p>
+        <p id="privacy-note">Partner sites send only the plan, the procedure code and clinical facts such as weeks of therapy. Never patient names, dates of birth or ID numbers.</p>
+        <p id="demo-note" class="demo-note">Developer demo: plans, rules and requests are synthetic. This is not a real payer and gives no coverage decisions.</p>
+      </section>
+
+      <section id="policy" aria-labelledby="policy-heading">
+        <h2 id="policy-heading">Coverage policy</h2>
+        <table>
+          <thead><tr><th>Code</th><th>Procedure</th><th>Prior authorization on</th><th>Public criteria</th></tr></thead>
+          <tbody id="policy-rows"></tbody>
+        </table>
+        <p class="muted">Copays: Demo PPO Gold $25 office visit, $40 specialist, imaging 10% after deductible. Demo HMO Silver $15 office visit, $35 specialist with referral, imaging 20% after deductible.</p>
+      </section>
+
+      <div class="layout">
+        <section id="check" aria-labelledby="check-heading">
+          <h2 id="check-heading">Check prior authorization</h2>
+          <form id="check-form">
+            <label for="check-plan">Plan</label>
+            <select id="check-plan"><option value="PPO_GOLD">Demo PPO Gold</option><option value="HMO_SILVER">Demo HMO Silver</option></select>
+            <label for="check-cpt">Procedure</label>
+            <select id="check-cpt"><option value="73721">73721 · MRI knee</option><option value="72148">72148 · MRI lumbar spine</option><option value="71250">71250 · CT chest</option><option value="71046">71046 · Chest X-ray</option><option value="99213">99213 · Office visit</option></select>
+            <label for="check-weeks">Weeks of conservative therapy (optional)</label>
+            <input id="check-weeks" type="number" min="0" max="104">
+            <label class="inline"><input id="check-mechanical" type="checkbox"> Mechanical symptoms (such as locking) or red flags</label>
+            <button id="check-button" type="submit">Check</button>
+          </form>
+          <p id="check-result" role="status"></p>
+        </section>
+
+        <section id="request" aria-labelledby="request-heading">
+          <h2 id="request-heading">Submit a demo prior-authorization request</h2>
+          <p id="request-help" class="muted">A submitted request gets a reference and is pended for clinical review. It cannot be withdrawn on this page. Requests from partner sites are made here, on this page.</p>
+          <form id="request-form">
+            <label for="request-plan">Plan</label>
+            <select id="request-plan"><option value="PPO_GOLD">Demo PPO Gold</option><option value="HMO_SILVER">Demo HMO Silver</option></select>
+            <label for="request-cpt">Procedure</label>
+            <select id="request-cpt"><option value="73721">73721 · MRI knee</option><option value="72148">72148 · MRI lumbar spine</option><option value="71250">71250 · CT chest</option></select>
+            <label for="request-weeks">Weeks of conservative therapy</label>
+            <input id="request-weeks" type="number" min="0" max="104">
+            <label class="inline"><input id="request-mechanical" type="checkbox"> Mechanical symptoms or red flags</label>
+            <label for="request-summary">Clinical summary (no names, dates or IDs)</label>
+            <textarea id="request-summary" rows="3" maxlength="600"></textarea>
+            <button id="request-button" type="submit">Submit request</button>
+          </form>
+          <p id="request-status" role="status"></p>
+          <h3>Submitted requests</h3>
+          <p id="no-requests">None yet.</p>
+          <ul id="request-list"></ul>
+        </section>
+      </div>
+
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask Cedar Hollow Health Plan</h2>
+        <p>The plan's assistant explains copays and which procedures need prior authorization, checks a case against the public criteria, and submits a demo request after you confirm. Clinic sites' assistants can ask it the same questions.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </main>
+    <footer>Cedar Hollow Health Plan · synthetic demo for the Open Agentic Web Challenge · not a real payer</footer>
+  </body>
+</html>

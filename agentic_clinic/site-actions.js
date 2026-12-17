@@ -18,7 +18,6 @@ class SiteActions {
   static registerActions(actions) {
     actions.register(SiteActions.readStateAction());
     actions.register(SiteActions.transcriptAction());
-    actions.register(SiteActions.coverageAction());
     actions.register(SiteActions.saveDraftAction());
     actions.register(SiteActions.signNoteAction());
   }
@@ -31,7 +30,7 @@ class SiteActions {
   static readStateAction() {
     return {
       name: "get_clinic_state",
-      description: "Read the visits (id, synthetic patient, reason, plan, status), the saved drafts with their safety flags, the signed notes, the page version, the procedure codes the coverage check knows, and the page's facts. Call it before answering about any of these, and again in each turn that needs it: the clinician can also use the page.",
+      description: "Read the visits (id, synthetic patient, reason, plan id and name, status), the saved drafts with their safety flags, the signed notes, the page version, the procedure codes the clinic orders, the page's facts, and the link to the health plan's page. Call it before answering about any of these, and again in each turn that needs it: the clinician can also use the page.",
       effect: "read",
       inputSchema: {type: "object", properties: {}, additionalProperties: false},
       execute: SiteActions.readState,
@@ -77,39 +76,6 @@ class SiteActions {
    */
   static transcript(args) {
     return App.page.getTranscript(args.visitId);
-  }
-
-  /**
-   * The read action for coverage and prior authorization.
-   *
-   * :return: The action definition.
-   */
-  static coverageAction() {
-    return {
-      name: "check_coverage",
-      description: "Check a procedure code against the visit's synthetic health plan: member status, office-visit copay and whether prior authorization is required. Reads only; it does not submit a claim or a prior-authorization request.",
-      effect: "read",
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["visitId", "cpt"],
-        properties: {
-          visitId: {type: "string", enum: App.page.visitIds(), description: "Visit id from website_get_clinic_state."},
-          cpt: {type: "string", enum: App.page.procedureCodes(), description: "Procedure code from website_get_clinic_state procedures."},
-        },
-      },
-      execute: SiteActions.coverage,
-    };
-  }
-
-  /**
-   * Run the coverage check.
-   *
-   * :param args: The validated arguments.
-   * :return: The coverage result, or a refusal.
-   */
-  static coverage(args) {
-    return App.page.checkCoverage(args.visitId, args.cpt);
   }
 
   /**

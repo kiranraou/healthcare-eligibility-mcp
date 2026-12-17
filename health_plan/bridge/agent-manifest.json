@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "cedar_hollow_health_plan"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

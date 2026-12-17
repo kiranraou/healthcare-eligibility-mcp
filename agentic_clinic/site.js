@@ -15,7 +15,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "I can read a visit's ambient transcript, draft a SOAP note with evidence for every statement, have it safety-checked, check coverage and prior authorization, and sign the note once you confirm.";
+  static GREETING = "I can read a visit's ambient transcript, draft a SOAP note with evidence for every statement, have it safety-checked, ask Cedar Hollow Health Plan about prior authorization, and sign the note once you confirm.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after

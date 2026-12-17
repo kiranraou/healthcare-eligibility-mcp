@@ -55,25 +55,16 @@ export class App {
   ];
 
   /**
-   * Synthetic health plans: what the demo payer covers and what needs prior authorization.
+   * Each visit's synthetic health plan. Coverage and prior-authorization rules belong to
+   * the health plan's own site, which the scribe asks as a partner.
    */
   static PLANS = {
-    PPO_GOLD: {
-      name: "Demo PPO Gold",
-      memberStatus: "active",
-      officeVisitCopay: "$25",
-      priorAuthCpt: ["73721", "72148"],
-    },
-    HMO_SILVER: {
-      name: "Demo HMO Silver",
-      memberStatus: "active",
-      officeVisitCopay: "$15",
-      priorAuthCpt: ["73721", "72148", "71250"],
-    },
+    PPO_GOLD: {name: "Demo PPO Gold"},
+    HMO_SILVER: {name: "Demo HMO Silver"},
   };
 
   /**
-   * The procedure codes the coverage check knows.
+   * Procedure codes the clinic orders, so the scribe can name them to the health plan.
    */
   static PROCEDURES = {
     "99213": "Office visit, established patient, low complexity",
@@ -104,7 +95,7 @@ export class App {
     demo: "demo-note",
     howItWorks: "how-note",
     signOff: "sign-note-help",
-    coverage: "coverage-help",
+    healthPlan: "plan-partner-note",
   };
 
   /**
@@ -200,6 +191,7 @@ export class App {
       id: visit.id,
       patient: visit.patient,
       reason: visit.reason,
+      planId: visit.planId,
       plan: App.PLANS[visit.planId].name,
       turns: visit.transcript.length,
       status: this.signed.has(visit.id) ? "signed" : (this.drafts.has(visit.id) ? "draft saved" : "no draft"),
@@ -225,6 +217,7 @@ export class App {
       version: this.version,
       procedures: structuredClone(App.PROCEDURES),
       facts: facts,
+      links: {healthPlan: document.querySelector("#plan-partner-link").href},
     };
   }
 
@@ -245,36 +238,6 @@ export class App {
       patient: visit.patient,
       reason: visit.reason,
       transcript: structuredClone(visit.transcript),
-    };
-  }
-
-  /**
-   * Check a procedure against the visit's synthetic plan: member status, copay and
-   * whether prior authorization is needed. Reads only.
-   *
-   * :param visitId: The visit id.
-   * :param cpt: The procedure code.
-   * :return: The coverage result, or a refusal.
-   */
-  checkCoverage(visitId, cpt) {
-    const visit = App.findVisit(visitId);
-    if (!visit) {
-      return App.refusal(`There is no visit ${visitId}.`, "visitId");
-    }
-    if (!Object.hasOwn(App.PROCEDURES, cpt)) {
-      return App.refusal(`The demo coverage check does not know procedure code ${cpt}.`, "cpt");
-    }
-    const plan = App.PLANS[visit.planId];
-    return {
-      ok: true,
-      visitId: visit.id,
-      plan: plan.name,
-      memberStatus: plan.memberStatus,
-      officeVisitCopay: plan.officeVisitCopay,
-      cpt: cpt,
-      procedure: App.PROCEDURES[cpt],
-      priorAuthRequired: plan.priorAuthCpt.includes(cpt),
-      note: "Synthetic demo plan rules, not a real payer decision.",
     };
   }
 
@@ -453,7 +416,6 @@ export class App {
     document.querySelector("#draft-form").addEventListener("submit", this.onSaveDraft.bind(this));
     document.querySelector("#clear-draft").addEventListener("click", this.onClearDraft.bind(this));
     document.querySelector("#sign-form").addEventListener("submit", this.onSign.bind(this));
-    document.querySelector("#coverage-form").addEventListener("submit", this.onCoverage.bind(this));
     this.render();
   }
 
@@ -580,18 +542,6 @@ export class App {
     this.signNote(args);
   }
 
-  /**
-   * Run the coverage check from the page's own form.
-   *
-   * :param event: The submit event.
-   */
-  onCoverage(event) {
-    event.preventDefault?.();
-    const result = this.checkCoverage(this.selected, document.querySelector("#coverage-cpt").value);
-    document.querySelector("#coverage-result").textContent = result.ok
-      ? `${result.procedure} (${result.cpt}) on ${result.plan}: member ${result.memberStatus}; prior authorization ${result.priorAuthRequired ? "REQUIRED" : "not required"}.`
-      : result.reason;
-  }
 }
 
 // Start only on the clinic page, not in the action bridge's frame.
