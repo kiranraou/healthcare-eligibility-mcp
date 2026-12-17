@@ -7,6 +7,7 @@ Port: the first argument, else DATABRICKS_APP_PORT (set by Databricks Apps), els
 import functools
 import http.server
 import os
+import socket
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,11 +28,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class DualStackServer(http.server.ThreadingHTTPServer):
+    """Listens on IPv6 and IPv4 at once, so both localhost (often ::1 on Windows) and 127.0.0.1 work."""
+
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        try:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        except (AttributeError, OSError):
+            pass
+        super().server_bind()
+
+
 def main():
     port = int((sys.argv[1] if len(sys.argv) > 1 else None) or os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
     handler = functools.partial(Handler, directory=HERE)
     print(f"Serving {HERE} on port {port}. Press Ctrl+C to stop.")
-    http.server.ThreadingHTTPServer(("0.0.0.0", port), handler).serve_forever()
+    try:
+        server = DualStackServer(("::", port), handler)
+    except OSError:
+        # No IPv6 on this computer: IPv4 only.
+        server = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+    server.serve_forever()
 
 
 if __name__ == "__main__":
