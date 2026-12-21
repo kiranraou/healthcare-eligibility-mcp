@@ -1,0 +1,31 @@
+:root {
+  --bg: #f5f8f6; --panel: #ffffff; --ink: #10231b; --muted: #4f6158; --line: #d7e2dc;
+  --brand: #1d5c45; --brand-ink: #ffffff; --soft: #e3efe9;
+  --ns-primary: #1d5c45; --ns-accent: #24493b;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1713; --panel: #15221c; --ink: #eef5f1; --muted: #a9bdb3; --line: #2a3d34; --soft: #1c2e26; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.hero { background: var(--brand); color: var(--brand-ink); padding: 28px 16px 22px; }
+.hero > * { max-width: 1000px; margin-left: auto; margin-right: auto; }
+.hero h1 { font-size: clamp(28px, 5vw, 42px); font-weight: 400; margin: 4px auto 8px; }
+.hero p { margin-top: 0; }
+.hero a { color: #fff; }
+.tag { text-transform: uppercase; font-size: 12px; letter-spacing: .06em; opacity: .85; }
+main { max-width: 1000px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+main > * { min-width: 0; }
+select, input { max-width: 100%; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+h2 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+select, input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 9px 16px; background: var(--brand); color: var(--brand-ink); cursor: pointer; }
+.result { margin: 12px 0 0; padding: 10px 12px; background: var(--soft); border-radius: 10px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.muted { color: var(--muted); font-size: 13px; }
+footer { max-width: 1000px; margin: 0 auto; padding: 8px 16px 32px; }

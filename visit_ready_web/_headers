@@ -1,0 +1,26 @@
+/clinic/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/clinic/visit_ready_clinic.network.json
+  Access-Control-Allow-Origin: *
+/clinic/links.json
+  Access-Control-Allow-Origin: *
+/clinic/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/clinic/.well-known/*
+  Access-Control-Allow-Origin: *
+/clinic/runtime/sandbox-worker.js
+  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
+/health_plan/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/health_plan/maple_care_health_plan.network.json
+  Access-Control-Allow-Origin: *
+/health_plan/links.json
+  Access-Control-Allow-Origin: *
+/health_plan/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/health_plan/.well-known/*
+  Access-Control-Allow-Origin: *
+/health_plan/runtime/sandbox-worker.js
+  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
+/health_plan/api/*
+  Access-Control-Allow-Origin: *
