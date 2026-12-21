@@ -1,0 +1,9 @@
+# Databricks Apps: runs the Streamlit app in this folder.
+command: ["streamlit", "run", "app.py"]
+env:
+  # The Anthropic API key comes from a Databricks secret you attach to the app as a resource
+  # named "anthropic-key" (scope "ambient", key "anthropic_api_key"). Never put the key itself here.
+  - name: ANTHROPIC_API_KEY
+    valueFrom: anthropic-key
+  - name: VISIT_READY_MODEL
+    value: claude-opus-5-5
