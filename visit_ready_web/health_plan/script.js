@@ -67,7 +67,7 @@ export class App {
     if (out && result) {
       out.textContent = result.ok
         ? `${result.planName} · ${result.service}: ${result.covered ? "covered" : "not covered"}`
-          + `${result.priorAuthRequired ? " · prior authorization required" : ""}`
+          + `${result.priorAuthRequired ? ` · prior authorization required (decision in ${result.priorAuthTurnaroundDays} days; send: ${result.priorAuthDocuments.join("; ")})` : ""}`
           + `${result.patientCost === null ? "" : ` · patient pays about $${result.patientCost.toFixed(2)} (${result.basis})`}`
         : result.reason;
     }
