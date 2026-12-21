@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visit Ready demo</title>
+<meta name="description" content="Interactive proof of concept: a clinic agent clears tomorrow's appointments by calling health-plan agent APIs for eligibility, prior auth and patient cost. Synthetic data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#fbf8fc;--panel:#ffffff;--ink:#1a0f1f;--muted:#5e5068;--line:#e6dcea;
+  --accent:#c2385a;--accent-ink:#ffffff;--accent-soft:#fde7ec;--dusk:#6d5a86;--dusk-soft:#efeaf5;
+  --ok:#1f7a4d;--ok-soft:#e3f4ea;--warn:#9a5b00;--warn-soft:#fff1d6;--bad:#b3261e;--bad-soft:#fde4e1;
+  --code:#f4eff7;--hero:#1a0f1f;--hero-ink:#ffffff;--hero-muted:#cbbfd6;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#140b18;--panel:#211528;--ink:#ffffff;--muted:#bfb2cc;--line:#3a2a44;
+  --accent:#ff8fa3;--accent-ink:#1a0f1f;--accent-soft:#3d1f2c;--dusk:#b7a5cf;--dusk-soft:#2e2238;
+  --ok:#7fd8a6;--ok-soft:#173326;--warn:#ffc46b;--warn-soft:#3a2c12;--bad:#ff9b90;--bad-soft:#3e1c1a;
+  --code:#1a1020;--hero:#24172b;--hero-ink:#ffffff;--hero-muted:#cbbfd6;
+}}
+:root[data-theme="dark"]{
+  --bg:#140b18;--panel:#211528;--ink:#ffffff;--muted:#bfb2cc;--line:#3a2a44;
+  --accent:#ff8fa3;--accent-ink:#1a0f1f;--accent-soft:#3d1f2c;--dusk:#b7a5cf;--dusk-soft:#2e2238;
+  --ok:#7fd8a6;--ok-soft:#173326;--warn:#ffc46b;--warn-soft:#3a2c12;--bad:#ff9b90;--bad-soft:#3e1c1a;
+  --code:#1a1020;--hero:#24172b;--hero-ink:#ffffff;--hero-muted:#cbbfd6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px 64px}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:300;letter-spacing:-.01em;margin:0}
+h2{font-size:24px;margin-bottom:6px}
+h3{font-size:15px;margin:0 0 6px;font-weight:600}
+p{margin:0 0 10px}
+.muted{color:var(--muted)}
+.hero{background:var(--hero);color:var(--hero-ink);border-radius:0 0 22px 22px;padding:30px 22px 22px;margin:0 -16px}
+.hero h1{font-size:clamp(32px,6vw,52px);line-height:1.05}
+.hero .tag{color:#ff8fa3;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.hero p{color:var(--hero-muted);max-width:760px;font-size:16px;margin-top:10px}
+.status{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
+.sdot{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:5px 11px;font-size:12.5px;color:var(--hero-ink);background:rgba(255,255,255,.05)}
+.sdot i{width:8px;height:8px;border-radius:50%;background:#8a7d93;display:inline-block}
+.sdot.up i{background:#5fd39a;box-shadow:0 0 0 3px rgba(95,211,154,.18)}
+.sdot.down i{background:#ff7a6e;box-shadow:0 0 0 3px rgba(255,122,110,.18)}
+.sdot.wait i{background:#ffc46b}
+.sdot button{all:unset;cursor:pointer;color:#ff8fa3;font-weight:600}
+.tabs{display:flex;gap:4px;overflow-x:auto;margin:18px 0 0;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tabs button{all:unset;cursor:pointer;padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--accent)}
+.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.panel{display:none;padding-top:22px}.panel.on{display:block}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.p-ok{background:var(--ok-soft);color:var(--ok)}.p-warn{background:var(--warn-soft);color:var(--warn)}
+.p-bad{background:var(--bad-soft);color:var(--bad)}.p-idle{background:var(--dusk-soft);color:var(--dusk)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.bar .left{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+select,input,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
+textarea{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;width:100%;min-height:200px;resize:vertical}
+.chk{flex-direction:row;align-items:center;gap:7px;color:var(--ink);font-size:14px}
+button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.55;cursor:default}
+button.link{border:none;background:none;padding:0;color:var(--accent)}
+button.sm{padding:5px 10px;font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
+.kpi .v{font-family:"Inter Tight";font-weight:300;font-size:32px;line-height:1.1}
+.kpi .l{font-size:12px;color:var(--muted)}
+.kpi.ok .v{color:var(--ok)}.kpi.warn .v{color:var(--warn)}.kpi.bad .v{color:var(--bad)}
+.progress{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin-bottom:14px}
+.progress div{height:100%;width:0;background:var(--accent);transition:width .25s}
+.appts{display:grid;gap:10px}
+.appt{border:1px solid var(--line);border-radius:12px;background:var(--panel);transition:outline-color .2s}
+.appt.active{outline:2px solid var(--accent)}
+.appt .row{display:grid;grid-template-columns:86px 1.3fr 1.1fr 110px 170px;gap:12px;align-items:center;padding:12px 14px;cursor:pointer}
+.appt .id{font-weight:600}
+.appt small{display:block;color:var(--muted);font-size:12px}
+.appt .right{text-align:right}
+.appt .more{display:none;border-top:1px dashed var(--line);padding:12px 14px;font-size:14px}
+.appt.open .more{display:block}
+.appt ul{margin:0 0 8px;padding-left:18px}
+.note{background:var(--dusk-soft);border-radius:10px;padding:10px 12px;margin:8px 0;white-space:pre-wrap}
+@media (max-width:760px){.appt .row{grid-template-columns:1fr 1fr}.appt .right{text-align:left}}
+.mono,.log,pre{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.log{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:12px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.log .a{color:var(--accent)}.log .d{color:var(--dusk)}
+pre{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto;max-height:420px;margin:8px 0 0;white-space:pre-wrap;word-break:break-word}
+.resp-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.chat{display:flex;flex-direction:column;gap:10px;min-height:260px;max-height:480px;overflow:auto;padding:4px}
+.msg{max-width:85%;padding:10px 13px;border-radius:14px;white-space:pre-wrap;word-break:break-word}
+.msg.u{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:4px}
+.msg.b{align-self:flex-start;background:var(--dusk-soft);border-bottom-left-radius:4px}
+.msg.t{align-self:flex-start;font:12px ui-monospace,monospace;color:var(--muted);background:none;padding:0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chips button{font-weight:500;font-size:13px;padding:5px 11px;border-radius:999px}
+.ask{display:flex;gap:8px;margin-top:10px}
+.ask input{flex:1}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td{padding:6px 0;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.big{font-family:"Inter Tight";font-weight:300;font-size:40px;line-height:1.1}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.step{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel)}
+.step b{display:block;font-family:"Inter Tight";font-weight:500;font-size:16px}
+.step .n{color:var(--accent);font-weight:600;font-size:12px}
+.foot{margin-top:40px;font-size:13px;color:var(--muted)}
+.ep{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:13px;align-items:baseline}
+.ep code{font:12.5px ui-monospace,monospace}
+.verb{font:600 11px ui-monospace,monospace;padding:2px 6px;border-radius:5px;background:var(--dusk-soft);color:var(--dusk)}
+.verb.post{background:var(--accent-soft);color:var(--accent)}
+form.add{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:5}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <span class="tag">Proof of concept · synthetic data</span>
+    <h1>Visit Ready</h1>
+    <p>When a patient calls to book, the hospital's scheduling team checks the patient's insurance: is the coverage active, does the service need prior authorization, and what will the patient owe. Today much of that is done by hand in payer portals or by phone. In Visit Ready, the hospital's <b style="color:#fff">clinic agent</b> runs those checks automatically against each <b style="color:#fff">health plan's API</b>, at booking and again before the visit, and flags only the visits that need a person.</p>
+    <div class="status" id="status" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="board" aria-selected="true">Clearance board</button>
+    <button role="tab" data-tab="chat" aria-selected="false">Ask the agent</button>
+    <button role="tab" data-tab="api" aria-selected="false">API console</button>
+    <button role="tab" data-tab="settings" aria-selected="false">Settings &amp; rules</button>
+    <button role="tab" data-tab="roi" aria-selected="false">ROI</button>
+    <button role="tab" data-tab="how" aria-selected="false">How it works</button>
+  </nav>
+
+  <!-- BOARD -->
+  <section class="panel on" id="p-board" role="tabpanel">
+    <div class="bar">
+      <div class="left">
+        <button class="primary" id="run">▶ Run clearance</button>
+        <button id="reset">Reset</button>
+        <span class="muted" id="runinfo">Service date 2026-12-22</span>
+      </div>
+      <button class="link" id="toggleAdd">+ Add an appointment</button>
+    </div>
+    <div class="card" id="addCard" hidden style="margin-bottom:14px">
+      <h3>Add an appointment</h3>
+      <form class="add" id="addForm">
+        <label>Patient name<input name="patient" required value="Priya Nair" maxlength="40"></label>
+        <label>Time<input name="time" type="time" value="16:15" required></label>
+        <label>Health plan<select name="payer"></select></label>
+        <label>Member ID<select name="member"></select></label>
+        <label>Service<select name="cpt"></select></label>
+        <label>Prior auth number<input name="auth" placeholder="optional, e.g. PA-55012" maxlength="20"></label>
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <p class="muted" style="margin:8px 0 0;font-size:13px">Tip: member M-999 doesn't exist at any plan, so it shows how the agent handles an unknown member.</p>
+    </div>
+    <div class="progress"><div id="prog"></div></div>
+    <div class="kpis">
+      <div class="kpi ok"><div class="v" id="k-ready">–</div><div class="l">Cleared, no action</div></div>
+      <div class="kpi warn"><div class="v" id="k-auto">–</div><div class="l">Handled by agent (undoable)</div></div>
+      <div class="kpi bad"><div class="v" id="k-human">–</div><div class="l">Need a person</div></div>
+      <div class="kpi"><div class="v" id="k-time">–</div><div class="l">Staff minutes saved (est.)</div></div>
+    </div>
+    <div class="appts" id="appts"></div>
+    <h3 style="margin-top:22px">Agent-to-agent log</h3>
+    <div class="log" id="log">Press "Run clearance" to start.</div>
+  </section>
+
+  <!-- CHAT -->
+  <section class="panel" id="p-chat" role="tabpanel">
+    <div class="grid g2">
+      <div class="card">
+        <h3>Ask the clinic agent</h3>
+        <p class="muted" id="chatMode">Checking whether Claude is available…</p>
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="chips" id="chips"></div>
+        <form class="ask" id="askForm"><input id="askIn" placeholder="e.g. Which visits tomorrow need prior auth?" autocomplete="off" maxlength="400"><button class="primary" id="askBtn">Ask</button><button type="button" id="stopBtn" hidden>Stop</button></form>
+      </div>
+      <div class="card">
+        <h3>What the agent can do</h3>
+        <p class="muted">When Claude answers, it works through these tools. Each tool runs on this page and calls the same health-plan APIs as the board.</p>
+        <div class="ep" style="margin-top:8px">
+          <span class="verb">tool</span><code>list_appointments</code>
+          <span class="verb">tool</span><code>check_eligibility(appt_id)</code>
+          <span class="verb">tool</span><code>run_clearance()</code>
+          <span class="verb">tool</span><code>get_results()</code>
+          <span class="verb">tool</span><code>estimate_cost(member_id, cpt)</code>
+        </div>
+        <p class="muted" style="margin-top:12px;font-size:13px">Guardrails: the agent only uses synthetic data from this page, never gives medical advice, and can't change anything without staff approval. Without Claude, a built-in rules assistant answers the common questions.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- API -->
+  <section class="panel" id="p-api" role="tabpanel">
+    <div class="grid g2">
+      <div class="card">
+        <h3>Send a request</h3>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+          <label>Health plan<select id="apiPayer"></select></label>
+          <label>Endpoint<select id="apiEp"></select></label>
+        </div>
+        <label style="margin-top:10px">Request body (JSON)<textarea id="apiBody" spellcheck="false"></textarea></label>
+        <div class="bar" style="margin:10px 0 0"><div class="left"><button class="primary" id="apiSend">Send request</button><button id="apiSample">Reset sample</button></div><span class="mono muted" id="apiUrl"></span></div>
+      </div>
+      <div class="card">
+        <h3>Response</h3>
+        <div class="resp-head"><span id="apiStatus" class="pill p-idle">No request yet</span><span class="muted mono" id="apiMs"></span></div>
+        <pre id="apiResp">Choose an endpoint and press "Send request".</pre>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Endpoints each health-plan agent exposes</h3>
+      <div class="ep">
+        <span class="verb">GET</span><code>/.well-known/agent-card.json</code>
+        <span class="verb">GET</span><code>/health</code>
+        <span class="verb post">POST</span><code>/fhir/CoverageEligibilityRequest</code>
+        <span class="verb">GET</span><code>/prior-auth/{auth_number}</code>
+      </div>
+      <p class="muted" style="margin-top:10px;font-size:13px">These are demo APIs simulated inside this page, so they're always on and need no keys. The pilot swaps them for real X12 270/271 or FHIR calls through a clearinghouse sandbox. All three are on by default. Switch a plan offline in Settings to see a 503 and how the agent handles an outage.</p>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="panel" id="p-settings" role="tabpanel">
+    <div class="grid g3">
+      <div class="card">
+        <h3>Agent behaviour</h3>
+        <div class="grid" style="gap:10px">
+          <label>Autonomy
+            <select id="autonomy">
+              <option value="suggest">Suggest only (people do everything)</option>
+              <option value="draft">Draft (people approve each action)</option>
+              <option value="auto_with_undo" selected>Auto with undo</option>
+              <option value="auto">Fully automatic</option>
+            </select>
+          </label>
+          <label>High-cost alert at ($)<input id="threshold" type="number" min="0" step="25" value="200"></label>
+          <label>Simulated API delay (ms)<input id="latency" type="number" min="0" step="50" value="350"></label>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Health-plan APIs</h3>
+        <div class="grid" style="gap:8px" id="payerToggles"></div>
+      </div>
+      <div class="card">
+        <h3>Rules</h3>
+        <div class="grid" style="gap:8px" id="rules"></div>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:12px">Change anything, then run clearance again. In the Databricks version these settings are tables (cfg_agent, cfg_payers, cfg_rules).</p>
+  </section>
+
+  <!-- ROI -->
+  <section class="panel" id="p-roi" role="tabpanel">
+    <p class="muted">Illustrative for a provider group with 60,000 visits a year. Edit any assumption.</p>
+    <div class="grid g3">
+      <div class="card"><h3>Volume and time</h3><div class="grid" style="gap:10px">
+        <label>Visits per year<input class="roi" id="r-visits" type="number" value="60000" step="1000"></label>
+        <label>Staff minutes saved per visit<input class="roi" id="r-min" type="number" value="5" step="1"></label>
+        <label>Staff cost per hour ($)<input class="roi" id="r-rate" type="number" value="28" step="1"></label>
+        <label>Eligibility denials avoided (% of visits)<input class="roi" id="r-den" type="number" value="1.5" step="0.1"></label>
+        <label>Cost of each denial ($)<input class="roi" id="r-dencost" type="number" value="61" step="1"></label>
+      </div></div>
+      <div class="card"><h3>Revenue and cost</h3><div class="grid" style="gap:10px">
+        <label>Day-of cancellations avoided per year<input class="roi" id="r-canc" type="number" value="120" step="10"></label>
+        <label>Value of a filled slot ($)<input class="roi" id="r-slot" type="number" value="100" step="10"></label>
+        <label>Extra collected up front per year ($)<input class="roi" id="r-coll" type="number" value="60000" step="5000"></label>
+        <label>Year-one cost ($)<input class="roi" id="r-cost1" type="number" value="49000" step="1000"></label>
+        <label>Yearly running cost after ($)<input class="roi" id="r-cost2" type="number" value="19000" step="1000"></label>
+      </div></div>
+      <div class="card"><h3>Result</h3>
+        <table id="roi-table"></table>
+        <p style="margin:14px 0 0" class="muted">Return in year one</p>
+        <div class="big" id="roi1">–</div>
+        <p class="muted" style="margin-top:6px" id="roi2"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW -->
+  <section class="panel" id="p-how" role="tabpanel">
+    <div class="flow">
+      <div class="step"><span class="n">1</span><b>Patient books</b><span class="muted">The patient calls the hospital. Scheduling records the visit, the insurance member ID and the planned service.</span></div>
+      <div class="step"><span class="n">2</span><b>Find the plan's agent</b><span class="muted">Each plan publishes an agent card that lists its endpoints.</span></div>
+      <div class="step"><span class="n">3</span><b>Ask with consent</b><span class="muted">Send a FHIR CoverageEligibilityRequest that carries the patient's consent reference.</span></div>
+      <div class="step"><span class="n">4</span><b>Apply the rules</b><span class="muted">Six configurable checks (COV0–COV5). The rules decide, not the language model.</span></div>
+      <div class="step"><span class="n">5</span><b>Act or hand off</b><span class="muted">Clear the visit, send an estimate staff can undo, or queue it for a person with the reason. The agent re-checks before the visit, because coverage can change after booking.</span></div>
+    </div>
+    <div class="grid g3" style="margin-top:14px">
+      <div class="card"><h3>This POC</h3><p class="muted">One clinic agent, three demo health-plan APIs, six rules, a Claude-powered chat, synthetic data. The same logic runs as Databricks cells.</p></div>
+      <div class="card"><h3>Pilot (8–12 weeks)</h3><p class="muted">Real eligibility through a clearinghouse sandbox, one clinic's schedule, staff approve every action, measure minutes saved and denials.</p></div>
+      <div class="card"><h3>Scale</h3><p class="muted">Prior-auth status (FHIR Da Vinci), more payers, EHR scheduling feed, HIPAA controls, an audit dashboard in Databricks.</p></div>
+    </div>
+    <p class="muted" style="margin-top:14px">Design rule: the language model handles language, rules handle policy, and people approve what matters.</p>
+  </section>
+
+  <p class="foot">Visit Ready proof of concept · all patients, members, plans and APIs are synthetic · rules mirror the Databricks cells (COV0–COV5).</p>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ---------------- data (synthetic) ---------------- */
+const SERVICE_DATE = "2026-12-22";
+const PAYERS = {
+  CEDAR:{name:"Cedar Health Plan",host:"agent.cedar-health.example",online:true},
+  MAPLE:{name:"Maple Care HMO",host:"agent.maple-care.example",online:true},
+  BIRCH:{name:"Birch Mutual",host:"agent.birch-mutual.example",online:true}
+};
+const PLANS = {
+  PPO_GOLD:{payer:"CEDAR",name:"Cedar PPO Gold",deductible:500,copay:25,coins:20},
+  HMO_SILVER:{payer:"MAPLE",name:"Maple HMO Silver",deductible:1500,copay:40,coins:30},
+  BIRCH_BASIC:{payer:"BIRCH",name:"Birch Basic",deductible:1000,copay:30,coins:25}
+};
+const SERVICES = {"99213":"Office visit","71046":"Chest X-ray","73721":"Knee MRI","97110":"Physical therapy"};
+const BENEFITS = {
+  "PPO_GOLD|99213":{covered:true,auth:false,allowed:110,copay:true},"HMO_SILVER|99213":{covered:true,auth:false,allowed:95,copay:true},"BIRCH_BASIC|99213":{covered:true,auth:false,allowed:100,copay:true},
+  "PPO_GOLD|71046":{covered:true,auth:false,allowed:90,copay:false},"HMO_SILVER|71046":{covered:true,auth:false,allowed:80,copay:false},"BIRCH_BASIC|71046":{covered:true,auth:false,allowed:85,copay:false},
+  "PPO_GOLD|73721":{covered:true,auth:true,allowed:950,copay:false},"HMO_SILVER|73721":{covered:true,auth:true,allowed:820,copay:false},"BIRCH_BASIC|73721":{covered:true,auth:true,allowed:900,copay:false},
+  "PPO_GOLD|97110":{covered:true,auth:false,allowed:60,copay:false},"HMO_SILVER|97110":{covered:false,auth:false,allowed:0,copay:false},"BIRCH_BASIC|97110":{covered:true,auth:false,allowed:65,copay:false}
+};
+const MEMBERS = {
+  "M-001":{plan:"PPO_GOLD",start:"2026-01-01",end:"2026-12-31",dedMet:500},
+  "M-002":{plan:"HMO_SILVER",start:"2026-01-01",end:"2026-12-31",dedMet:200},
+  "M-003":{plan:"PPO_GOLD",start:"2026-01-01",end:"2026-11-30",dedMet:0},
+  "M-004":{plan:"HMO_SILVER",start:"2026-01-01",end:"2026-12-31",dedMet:1500},
+  "M-777":{plan:"BIRCH_BASIC",start:"2026-01-01",end:"2026-12-31",dedMet:1000}
+};
+const AUTHS = {"PA-55012":{member:"M-002",cpt:"73721",status:"approved",payer:"MAPLE",validTo:"2027-02-28"}};
+let APPTS = [
+  {id:"A-101",patient:"Asha Verma",time:"08:30",payer:"CEDAR",member:"M-001",cpt:"99213",auth:""},
+  {id:"A-102",patient:"Daniel Okafor",time:"09:00",payer:"MAPLE",member:"M-002",cpt:"73721",auth:""},
+  {id:"A-103",patient:"Lena Fischer",time:"09:45",payer:"CEDAR",member:"M-003",cpt:"99213",auth:""},
+  {id:"A-104",patient:"Ravi Menon",time:"10:30",payer:"MAPLE",member:"M-004",cpt:"97110",auth:""},
+  {id:"A-105",patient:"Daniel Okafor",time:"11:15",payer:"MAPLE",member:"M-002",cpt:"71046",auth:""},
+  {id:"A-106",patient:"Maria Santos",time:"13:00",payer:"CEDAR",member:"M-009",cpt:"99213",auth:""},
+  {id:"A-107",patient:"Daniel Okafor",time:"14:00",payer:"MAPLE",member:"M-002",cpt:"73721",auth:"PA-55012"},
+  {id:"A-108",patient:"Tom Becker",time:"15:30",payer:"BIRCH",member:"M-777",cpt:"99213",auth:""}
+];
+const ORIGINAL = JSON.parse(JSON.stringify(APPTS));
+const RULES = [
+  {id:"COV0",check:"payer_unreachable",label:"Plan API unreachable",fix:false,on:true,msg:f=>`Could not reach ${f.payerName}'s API. Check eligibility by phone or portal.`},
+  {id:"COV1",check:"member_not_found",label:"Member not found",fix:false,on:true,msg:f=>`${f.payerName} has no member ${f.member}. Ask the patient for their current card.`},
+  {id:"COV2",check:"coverage_inactive",label:"Coverage inactive",fix:false,on:true,msg:f=>`Coverage not active on ${SERVICE_DATE}. Ask the patient about new insurance.`},
+  {id:"COV3",check:"not_covered",label:"Service not covered",fix:false,on:true,msg:f=>`${SERVICES[f.cpt]} (${f.cpt}) is not covered by ${f.planName}. Discuss self-pay or an alternative.`},
+  {id:"COV4",check:"auth_missing",label:"Prior auth missing",fix:false,on:true,msg:f=>`${SERVICES[f.cpt]} needs prior authorization on ${f.planName}, and none is on file.`},
+  {id:"COV5",check:"high_patient_cost",label:"High patient cost",fix:true,on:true,msg:f=>`Patient may owe about $${f.cost.toFixed(2)}. Send a cost estimate before the visit.`}
+];
+const CHECKS = {
+  payer_unreachable:f=>!f.reachable,
+  member_not_found:f=>f.reachable&&!f.found,
+  coverage_inactive:f=>f.found&&!f.active,
+  not_covered:f=>f.found&&f.active&&!f.covered,
+  auth_missing:f=>f.covered&&f.authReq&&!f.authOnFile,
+  high_patient_cost:(f,s)=>f.covered&&f.active&&f.cost>=s.threshold
+};
+const results = {};
+const notes = {};
+let running=false, logLines=[], openId=null;
+
+/* ---------------- helpers ---------------- */
+const $ = id=>document.getElementById(id);
+const esc = s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n=>"$"+Math.round(n).toLocaleString("en-US");
+const sleep = ms=>new Promise(r=>setTimeout(r,ms));
+const settings = ()=>({autonomy:$("autonomy").value,threshold:Number($("threshold").value)||0,latency:Math.max(0,Number($("latency").value)||0)});
+function toast(t){const el=$("toast");el.textContent=t;el.classList.add("on");clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove("on"),1800);}
+
+/* ---------------- demo health-plan APIs ---------------- */
+// Each health plan's agent, served at https://<host>/... and simulated inside this page.
+async function planApi(payerKey, method, path, body){
+  const p = PAYERS[payerKey], t0 = performance.now();
+  await sleep(settings().latency*(0.6+Math.random()*0.8));
+  const reply=(status,json)=>({status,body:json,ms:Math.round(performance.now()-t0),url:`https://${p.host}${path}`,method});
+  if(!p.online) return reply(503,{error:"service_unavailable",message:`${p.name} agent is offline`});
+  if(method==="GET" && path==="/health") return reply(200,{status:"ok",agent:p.host,time:new Date().toISOString()});
+  if(method==="GET" && path==="/.well-known/agent-card.json") return reply(200,{
+    name:`${p.name} eligibility agent`,url:`https://${p.host}`,version:"0.1-demo",
+    description:"Answers eligibility, benefits and prior-auth questions for this plan's members. Synthetic demo.",
+    capabilities:{consentRequired:true,standards:["FHIR R4 CoverageEligibilityRequest"]},
+    skills:[{id:"eligibility",path:"/fhir/CoverageEligibilityRequest",method:"POST"},{id:"prior-auth-status",path:"/prior-auth/{auth_number}",method:"GET"}]});
+  if(method==="GET" && path.startsWith("/prior-auth/")){
+    const n=decodeURIComponent(path.split("/")[2]||""), a=AUTHS[n];
+    if(!a||a.payer!==payerKey) return reply(404,{error:"not_found",message:`No authorization ${n} at ${p.name}`});
+    return reply(200,{authNumber:n,member:a.member,cpt:a.cpt,status:a.status,validTo:a.validTo});
+  }
+  if(method==="POST" && path==="/fhir/CoverageEligibilityRequest"){
+    if(!body||body.resourceType!=="CoverageEligibilityRequest") return reply(400,{error:"bad_request",message:"Body must be a CoverageEligibilityRequest"});
+    if(!body.consent) return reply(403,{error:"consent_required",message:"Include the patient's consent reference"});
+    const memberId=String(body.patient?.identifier||""), date=String(body.servicedDate||SERVICE_DATE);
+    const m=MEMBERS[memberId];
+    if(!m||PLANS[m.plan].payer!==payerKey) return reply(200,{resourceType:"CoverageEligibilityResponse",outcome:"error",error:[{code:"member-not-found"}]});
+    const plan=PLANS[m.plan], it=(body.item||[{}])[0]||{}, cpt=String(it.productOrService||""), b=BENEFITS[m.plan+"|"+cpt], a=AUTHS[it.authorizationNumber||""];
+    return reply(200,{resourceType:"CoverageEligibilityResponse",outcome:"complete",servicedDate:date,
+      insurance:[{coverage:m.plan,planName:plan.name,inforce:m.start<=date&&date<=m.end,item:[{
+        code:cpt,excluded:!(b&&b.covered),authorizationRequired:!!(b&&b.auth),
+        authorizationOnFile:!!(a&&a.member===memberId&&a.cpt===cpt&&a.status==="approved"),
+        benefit:(b&&b.covered)?{allowedAmount:b.allowed,copayApplies:b.copay,copay:plan.copay,coinsurancePct:plan.coins,deductibleRemaining:Math.max(plan.deductible-m.dedMet,0)}:null}]}]});
+  }
+  return reply(404,{error:"not_found",message:`No route ${method} ${path}`});
+}
+function eligRequest(appt){
+  return {resourceType:"CoverageEligibilityRequest",purpose:["benefits","auth-requirements"],
+    patient:{identifier:appt.member},servicedDate:SERVICE_DATE,insurer:PAYERS[appt.payer].name,
+    consent:"CONSENT-"+appt.id,item:[{productOrService:appt.cpt,...(appt.auth?{authorizationNumber:appt.auth}:{})}]};
+}
+
+/* ---------------- status bar ---------------- */
+const apiState = {};
+let claudeState = "wait";
+function renderStatus(){
+  const s=Object.entries(PAYERS).map(([k,p])=>{
+    const st=apiState[k]; const cls=!st?"wait":st.ok?"up":"down";
+    const txt=!st?"checking…":st.ok?`up · ${st.ms} ms`:"down · 503";
+    return `<span class="sdot ${cls}"><i></i>${esc(p.name)} API · ${txt}</span>`;
+  });
+  const c={wait:["wait","checking…"],on:["up","Claude connected"],off:["down","rules-only mode"]}[claudeState];
+  s.push(`<span class="sdot ${c[0]}"><i></i>Agent brain · ${c[1]}</span>`);
+  s.push(`<span class="sdot"><button id="pingAll">Ping all APIs</button></span>`);
+  $("status").innerHTML=s.join("");
+  $("pingAll").onclick=pingAll;
+}
+async function pingAll(){
+  for(const k in PAYERS) delete apiState[k]; renderStatus();
+  await Promise.all(Object.keys(PAYERS).map(async k=>{const r=await planApi(k,"GET","/health");apiState[k]={ok:r.status===200,ms:r.ms};renderStatus();}));
+}
+
+/* ---------------- clinic agent ---------------- */
+function factsFrom(appt, res){
+  const f={reachable:res.status===200,found:false,active:false,covered:false,authReq:false,authOnFile:false,cost:0,
+    member:appt.member,cpt:appt.cpt,payerName:PAYERS[appt.payer].name,planName:""};
+  if(!f.reachable||res.body.outcome==="error") return f;
+  const ins=res.body.insurance[0], it=ins.item[0], b=it.benefit;
+  Object.assign(f,{found:true,active:ins.inforce,covered:!it.excluded,authReq:it.authorizationRequired,authOnFile:it.authorizationOnFile,planName:ins.planName});
+  if(f.covered&&f.active){
+    if(b.copayApplies) f.cost=Math.min(b.copay,b.allowedAmount);
+    else{const ded=Math.min(b.deductibleRemaining,b.allowedAmount); f.cost=ded+(b.allowedAmount-ded)*b.coinsurancePct/100;}
+    f.cost=Math.round(f.cost*100)/100;
+  }
+  return f;
+}
+function decide(findings,s){
+  if(!findings.length) return "ready";
+  if(!findings.every(x=>x.fix)||s.autonomy==="suggest"||s.autonomy==="draft") return "human";
+  return "auto";
+}
+async function checkOne(appt, quiet){
+  const s=settings(), p=PAYERS[appt.payer], req=eligRequest(appt);
+  if(!quiet) log(`<span class="a">clinic agent</span> → <span class="d">${p.host}</span> POST /fhir/CoverageEligibilityRequest · ${appt.id} · consent ${req.consent}`);
+  let res, tries=0;
+  do{ tries++; res=await planApi(appt.payer,"POST","/fhir/CoverageEligibilityRequest",req);
+      if(res.status!==200&&!quiet) log(`<span class="d">${p.host}</span> ${res.status} (try ${tries})`); }
+  while(res.status>=500&&tries<3);
+  if(res.status===200&&!quiet) log(`<span class="d">${p.host}</span> 200 in ${res.ms} ms · ${res.body.outcome==="error"?"member not found":"coverage "+(res.body.insurance[0].inforce?"active":"inactive")}`);
+  const f=factsFrom(appt,res);
+  const findings=RULES.filter(r=>r.on&&CHECKS[r.check](f,s)).map(r=>({rule:r.id,fix:r.fix,text:r.msg(f)}));
+  const action=decide(findings,s);
+  const r={f,findings,action,request:req,response:res.body,status:res.status,undone:false};
+  if(!quiet) log(`<span class="a">clinic agent</span> ${appt.id}: ${findings.length?findings.map(x=>x.rule).join(", "):"all checks passed"} → ${{ready:"ready",auto:"estimate sent (undoable)",human:"staff queue"}[action]}`);
+  return r;
+}
+async function runClearance(){
+  if(running) return null; running=true; $("run").disabled=true; $("reset").disabled=true;
+  for(const k in results) delete results[k]; logLines=[]; renderAppts(); kpis(); $("prog").style.width="0";
+  const s=settings();
+  log(`<span class="a">clinic agent</span> clearing ${APPTS.length} visits for ${SERVICE_DATE} · autonomy=${s.autonomy} · alert at $${s.threshold}`);
+  let i=0;
+  for(const appt of APPTS){
+    renderAppts(appt.id);
+    results[appt.id]=await checkOne(appt);
+    i++; $("prog").style.width=(100*i/APPTS.length)+"%";
+    renderAppts(appt.id); kpis();
+  }
+  renderAppts();
+  const q=Object.values(results).filter(r=>r.action==="human").length;
+  log(`<span class="a">clinic agent</span> done · ${q} visit${q===1?"":"s"} in the staff queue`);
+  running=false; $("run").disabled=false; $("reset").disabled=false;
+  return summary();
+}
+function summary(){
+  return APPTS.map(a=>{const r=results[a.id]; return r?{appt_id:a.id,time:a.time,patient:a.patient,service:SERVICES[a.cpt],plan:PAYERS[a.payer].name,
+    action:r.undone?"needs_person (estimate undone)":{ready:"ready",auto:"estimate_sent",human:"needs_person"}[r.action],
+    patient_cost:r.f.covered&&r.f.active?r.f.cost:null,rules:r.findings.map(x=>x.rule),reasons:r.findings.map(x=>x.text)}:{appt_id:a.id,status:"not checked yet"};});
+}
+
+/* ---------------- board UI ---------------- */
+function statusPill(r){
+  if(!r) return '<span class="pill p-idle">Not checked</span>';
+  if(r.undone) return '<span class="pill p-warn">Undone · staff review</span>';
+  return {ready:'<span class="pill p-ok">✓ Ready</span>',auto:'<span class="pill p-warn">Estimate sent</span>',human:'<span class="pill p-bad">Needs a person</span>'}[r.action];
+}
+function renderAppts(activeId){
+  $("appts").innerHTML=APPTS.map(a=>{
+    const r=results[a.id], cost=r&&r.f.covered&&r.f.active?money(r.f.cost):"–";
+    let more="";
+    if(r){
+      const items=r.findings.length?r.findings.map(x=>`<li><b>${x.rule}</b> ${esc(x.text)}</li>`).join(""):"<li>Covered, active, no prior auth needed. Nothing to do.</li>";
+      more=`<ul>${items}</ul>
+        ${r.action==="auto"&&!r.undone?`<p class="muted" style="margin:0 0 8px">The agent sent the cost estimate to the patient portal. <button class="link" data-undo="${a.id}">Undo</button></p>`:""}
+        ${notes[a.id]?`<div class="note">${esc(notes[a.id])}</div>`:""}
+        <div class="left" style="display:flex;gap:8px;flex-wrap:wrap">
+          ${r.action!=="ready"&&!notes[a.id]?`<button class="sm" data-note="${a.id}">✨ Draft staff note</button>`:""}
+          <button class="sm" data-api="${a.id}">View API call</button>
+          <button class="sm" data-recheck="${a.id}">Re-check</button>
+        </div>`;
+    }
+    return `<div class="appt ${activeId===a.id?"active":""} ${openId===a.id&&r?"open":""}" data-id="${a.id}">
+      <div class="row" tabindex="0" role="button" aria-expanded="${openId===a.id&&!!r}">
+        <div><span class="id">${a.id}</span><small>${esc(a.time)}</small></div>
+        <div>${esc(a.patient)}<small>${SERVICES[a.cpt]} · ${a.cpt}</small></div>
+        <div>${esc(PAYERS[a.payer].name)}<small>Member ${esc(a.member)}${a.auth?" · auth "+esc(a.auth):""}</small></div>
+        <div>${cost}<small>Patient cost</small></div>
+        <div class="right">${statusPill(r)}</div>
+      </div><div class="more">${more}</div></div>`;
+  }).join("");
+}
+$("appts").addEventListener("click",async e=>{
+  const card=e.target.closest(".appt"); if(!card) return; const id=card.dataset.id;
+  const b=e.target.closest("button");
+  if(b?.dataset.undo){results[id].undone=true;log(`<span class="d">staff</span> undid the estimate for ${id}; moved to the staff queue`);renderAppts();kpis();toast("Estimate withdrawn");return;}
+  if(b?.dataset.api){showApi(id);return;}
+  if(b?.dataset.recheck){const appt=APPTS.find(x=>x.id===id);b.disabled=true;results[id]=await checkOne(appt);renderAppts(id);kpis();toast(id+" re-checked");return;}
+  if(b?.dataset.note){draftNote(id,b);return;}
+  if(e.target.closest(".row")&&results[id]){openId=openId===id?null:id;renderAppts();}
+});
+$("appts").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("row")){e.preventDefault();e.target.click();}});
+function kpis(){
+  const rs=Object.values(results); if(!rs.length){["k-ready","k-auto","k-human","k-time"].forEach(k=>$(k).textContent="–");return;}
+  const ready=rs.filter(r=>r.action==="ready").length, auto=rs.filter(r=>r.action==="auto"&&!r.undone).length, human=rs.length-ready-auto;
+  $("k-ready").textContent=ready;$("k-auto").textContent=auto;$("k-human").textContent=human;$("k-time").textContent=(ready+auto)*6+human*2;
+}
+function log(html){
+  const t=new Date().toLocaleTimeString("en-US",{hour12:false});
+  logLines.push(`<span class="muted">${t}</span> ${html}`); $("log").innerHTML=logLines.join("\n"); $("log").scrollTop=1e9;
+}
+function showApi(id){
+  const r=results[id]; const a=APPTS.find(x=>x.id===id);
+  selectTab("api"); $("apiPayer").value=a.payer; fillEndpoints(); $("apiEp").value="elig";
+  $("apiBody").value=JSON.stringify(r.request,null,2); updateUrl();
+  showResponse({status:r.status,ms:"from last run",body:r.response});
+}
+$("run").onclick=runClearance;
+$("reset").onclick=()=>{if(running)return;for(const k in results)delete results[k];for(const k in notes)delete notes[k];APPTS=JSON.parse(JSON.stringify(ORIGINAL));logLines=[];$("log").textContent='Press "Run clearance" to start.';$("prog").style.width="0";openId=null;renderAppts();kpis();};
+
+/* add appointment */
+$("toggleAdd").onclick=()=>{$("addCard").hidden=!$("addCard").hidden;};
+function fillAddForm(){
+  const f=$("addForm");
+  f.payer.innerHTML=Object.entries(PAYERS).map(([k,p])=>`<option value="${k}">${esc(p.name)}</option>`).join("");
+  f.cpt.innerHTML=Object.entries(SERVICES).map(([k,v])=>`<option value="${k}">${v} (${k})</option>`).join("");
+  const sync=()=>{const ms=Object.entries(MEMBERS).filter(([,m])=>PLANS[m.plan].payer===f.payer.value).map(([k])=>k);
+    f.member.innerHTML=[...ms,"M-999"].map(m=>`<option>${m}</option>`).join("");};
+  f.payer.onchange=sync; sync();
+}
+$("addForm").onsubmit=async e=>{
+  e.preventDefault(); const f=e.target;
+  const n=Math.max(...APPTS.map(a=>Number(a.id.slice(2))))+1; const id="A-"+n;
+  const appt={id,patient:f.patient.value.trim()||"New patient",time:f.time.value,payer:f.payer.value,member:f.member.value,cpt:f.cpt.value,auth:f.auth.value.trim()};
+  APPTS.push(appt); APPTS.sort((a,b)=>a.time.localeCompare(b.time)); renderAppts(id);
+  results[id]=await checkOne(appt); openId=id; renderAppts(id); kpis(); toast(id+" added and checked");
+};
+
+/* ---------------- API console ---------------- */
+const EPS={card:{m:"GET",p:()=>"/.well-known/agent-card.json"},health:{m:"GET",p:()=>"/health"},
+  elig:{m:"POST",p:()=>"/fhir/CoverageEligibilityRequest"},auth:{m:"GET",p:()=>"/prior-auth/"+(authFromBody()||"PA-55012")}};
+function authFromBody(){try{return JSON.parse($("apiBody").value).auth_number;}catch{return "";}}
+function fillEndpoints(){
+  $("apiEp").innerHTML=`<option value="elig">POST eligibility</option><option value="card">GET agent card</option><option value="health">GET health</option><option value="auth">GET prior-auth status</option>`;
+}
+function sampleBody(){
+  const ep=$("apiEp").value, payer=$("apiPayer").value;
+  if(ep==="elig"){const a=APPTS.find(x=>x.payer===payer)||APPTS[0];return JSON.stringify(eligRequest(a),null,2);}
+  if(ep==="auth") return JSON.stringify({auth_number:"PA-55012"},null,2);
+  return "";
+}
+function updateUrl(){const e=EPS[$("apiEp").value];$("apiUrl").textContent=`${e.m} https://${PAYERS[$("apiPayer").value].host}${e.p()}`;$("apiBody").disabled=e.m==="GET"&&$("apiEp").value!=="auth";}
+function showResponse(r){
+  const ok=r.status>=200&&r.status<300;
+  $("apiStatus").className="pill "+(ok?"p-ok":r.status>=500?"p-bad":"p-warn"); $("apiStatus").textContent="HTTP "+r.status;
+  $("apiMs").textContent=typeof r.ms==="number"?r.ms+" ms":r.ms; $("apiResp").textContent=JSON.stringify(r.body,null,2);
+}
+$("apiPayer").onchange=()=>{$("apiBody").value=sampleBody();updateUrl();};
+$("apiEp").onchange=()=>{$("apiBody").value=sampleBody();updateUrl();};
+$("apiBody").oninput=updateUrl;
+$("apiSample").onclick=()=>{$("apiBody").value=sampleBody();updateUrl();};
+$("apiSend").onclick=async()=>{
+  const e=EPS[$("apiEp").value]; let body=null;
+  if(e.m==="POST"){try{body=JSON.parse($("apiBody").value);}catch(err){showResponse({status:400,ms:0,body:{error:"invalid_json",message:String(err.message)}});return;}}
+  $("apiSend").disabled=true; $("apiStatus").className="pill p-idle"; $("apiStatus").textContent="Sending…";
+  const r=await planApi($("apiPayer").value,e.m,e.p(),body); showResponse(r); $("apiSend").disabled=false;
+};
+
+/* ---------------- settings ---------------- */
+function renderSettings(){
+  $("payerToggles").innerHTML=Object.entries(PAYERS).map(([k,p])=>`<label class="chk"><input type="checkbox" data-payer="${k}" ${p.online?"checked":""}> ${esc(p.name)} API online</label>`).join("");
+  $("payerToggles").querySelectorAll("input").forEach(i=>i.onchange=()=>{PAYERS[i.dataset.payer].online=i.checked;pingAll();});
+  $("rules").innerHTML=RULES.map(r=>`<label class="chk"><input type="checkbox" data-rule="${r.id}" ${r.on?"checked":""}> <b>${r.id}</b> ${r.label}${r.fix?' <span class="pill p-warn">agent can act</span>':""}</label>`).join("");
+  $("rules").querySelectorAll("input").forEach(i=>i.onchange=()=>{RULES.find(r=>r.id===i.dataset.rule).on=i.checked;});
+}
+
+/* ---------------- ROI ---------------- */
+function roi(){
+  const v=id=>Number($(id).value)||0;
+  const staff=v("r-visits")*v("r-min")/60*v("r-rate"), den=v("r-visits")*v("r-den")/100*v("r-dencost"), canc=v("r-canc")*v("r-slot"), coll=v("r-coll");
+  const total=staff+den+canc+coll, c1=v("r-cost1"), c2=v("r-cost2");
+  $("roi-table").innerHTML=[["Staff time",staff],["Denials avoided",den],["Cancellations avoided",canc],["Collected up front",coll],["Total yearly benefit",total],["Year-one cost",-c1]]
+    .map(([k,n],i)=>`<tr><td${i===4?' style="font-weight:600"':""}>${k}</td><td${i===4?' style="font-weight:600"':""}>${n<0?"−"+money(-n):money(n)}</td></tr>`).join("");
+  $("roi1").textContent=c1?(total/c1).toFixed(1)+"×":"–";
+  $("roi2").textContent=total?`Payback about ${(c1/(total/12)).toFixed(1)} months. Later years about ${c2?(total/c2).toFixed(0)+"×":"–"} on ${money(c2)} running cost.`:"";
+}
+document.querySelectorAll(".roi").forEach(i=>i.oninput=roi);
+
+/* ---------------- tabs ---------------- */
+function selectTab(name){
+  document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===name)));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p-"+name));
+  try{localStorage.setItem("vr-tab",name);}catch{}
+}
+$("tabs").onclick=e=>{const b=e.target.closest("button");if(b)selectTab(b.dataset.tab);};
+
+/* ---------------- Claude: chat agent + staff notes ---------------- */
+let sample=null, canTools=false, chatTurns=[], chatCtl=null;
+const AGENT_RULES = `You are the Visit Ready clinic agent, a demo for a clinic front desk. Today you are preparing visits for ${SERVICE_DATE}.
+Use the tools to get facts; never invent patients, plans, costs or rules. All data is synthetic.
+Rules the system applies: COV0 plan API unreachable, COV1 member not found, COV2 coverage inactive, COV3 service not covered, COV4 prior auth missing, COV5 patient cost at or above the alert threshold (an estimate may be sent automatically and staff can undo it).
+Answer in short plain English for front-desk staff, with appointment IDs. Give no medical advice. You cannot change appointments; suggest next steps for staff instead.`;
+const TOOLS = [
+  {name:"list_appointments",description:"Returns tomorrow's appointments: id, time, patient, service, plan, member id, auth number.",
+    execute:()=>{chatTool("list_appointments");return APPTS.map(a=>({appt_id:a.id,time:a.time,patient:a.patient,service:SERVICES[a.cpt],cpt:a.cpt,plan:PAYERS[a.payer].name,member:a.member,auth:a.auth||null}));}},
+  {name:"check_eligibility",description:"Calls the health plan's eligibility API for one appointment and applies the rules. Returns coverage facts, patient cost, rules hit and the action.",
+    inputSchema:{type:"object",properties:{appt_id:{type:"string",description:"e.g. A-102"}},required:["appt_id"]},
+    execute:async(inp)=>{const id=String(inp.appt_id||"").toUpperCase();const a=APPTS.find(x=>x.id===id);if(!a)throw new Error("No appointment "+id);
+      chatTool("check_eligibility "+id);results[id]=await checkOne(a);renderAppts();kpis();const r=results[id];
+      return {appt_id:id,plan:PAYERS[a.payer].name,api_status:r.status,active:r.f.active,covered:r.f.covered,prior_auth_required:r.f.authReq,prior_auth_on_file:r.f.authOnFile,patient_cost:r.f.covered&&r.f.active?r.f.cost:null,rules:r.findings.map(x=>x.rule),reasons:r.findings.map(x=>x.text),action:r.action};}},
+  {name:"run_clearance",description:"Checks every appointment against its health plan's API and returns a summary for each. Takes a few seconds.",
+    execute:async()=>{chatTool("run_clearance");selectTab("chat");const s=await runClearance();return s||summary();}},
+  {name:"get_results",description:"Returns the latest clearance results already on the board without calling any API.",
+    execute:()=>{chatTool("get_results");return summary();}},
+  {name:"estimate_cost",description:"Estimates what a member would owe for a service code (99213, 71046, 73721, 97110) by calling their plan's API.",
+    inputSchema:{type:"object",properties:{member_id:{type:"string"},cpt:{type:"string"}},required:["member_id","cpt"]},
+    execute:async(inp)=>{const mid=String(inp.member_id||"").toUpperCase(),cpt=String(inp.cpt||"");const m=MEMBERS[mid];if(!m)throw new Error("Unknown member "+mid);
+      chatTool(`estimate_cost ${mid} ${cpt}`);const appt={id:"EST",member:mid,cpt,payer:PLANS[m.plan].payer,auth:""};const r=await checkOne(appt,true);
+      return {member:mid,service:SERVICES[cpt]||cpt,plan:r.f.planName,covered:r.f.covered,active:r.f.active,patient_cost:r.f.covered&&r.f.active?r.f.cost:null,prior_auth_required:r.f.authReq};}}
+];
+function chatTool(t){addMsg("t","↳ "+t);}
+function addMsg(kind,text){const d=document.createElement("div");d.className="msg "+kind;d.textContent=text;$("chat").append(d);$("chat").scrollTop=1e9;return d;}
+const SUGGEST=["Run clearance for tomorrow","Which visits need prior auth?","Why does A-103 need a person?","What will Daniel Okafor owe for the knee MRI?"];
+$("chips").innerHTML=SUGGEST.map(s=>`<button type="button">${esc(s)}</button>`).join("");
+$("chips").onclick=e=>{const b=e.target.closest("button");if(b){$("askIn").value=b.textContent;$("askForm").requestSubmit();}};
+
+async function offlineAnswer(q){
+  const t=q.toLowerCase();
+  if(!Object.keys(results).length||/run|clear|check all|tomorrow/.test(t)&&!/why|owe|cost/.test(t)){chatTool("run_clearance");selectTab("chat");await runClearance();}
+  const S=summary();
+  const idm=t.match(/a-?\s?(\d{3})/);
+  if(idm){const id="A-"+idm[1];const r=S.find(x=>x.appt_id===id);if(!r)return "I can't find "+id+".";
+    return `${id} (${r.patient}, ${r.service}, ${r.plan}): ${r.action.replace(/_/g," ")}.`+(r.reasons.length?"\n• "+r.reasons.join("\n• "):"\nAll checks passed.");}
+  if(/auth/.test(t)){const x=S.filter(r=>r.rules.includes("COV4"));return x.length?"These visits need prior authorization that isn't on file:\n"+x.map(r=>`• ${r.appt_id} ${r.patient}, ${r.service}`).join("\n"):"No visit is missing prior authorization.";}
+  if(/owe|cost|pay/.test(t)){return "Estimated patient costs:\n"+S.filter(r=>r.patient_cost!=null).map(r=>`• ${r.appt_id} ${r.patient}, ${r.service}: ${money(r.patient_cost)}`).join("\n");}
+  const h=S.filter(r=>r.action.startsWith("needs_person"));
+  return `Clearance done. ${S.length-h.length} visits are ready or handled; ${h.length} need a person:\n`+h.map(r=>`• ${r.appt_id} ${r.patient}: ${r.reasons[0]||"review"}`).join("\n");
+}
+$("askForm").onsubmit=async e=>{
+  e.preventDefault(); const q=$("askIn").value.trim(); if(!q) return; $("askIn").value=""; addMsg("u",q);
+  $("askBtn").disabled=true;
+  if(!sample){const a=await offlineAnswer(q);addMsg("b",a);$("askBtn").disabled=false;return;}
+  chatTurns.push({role:"user",content:q}); if(chatTurns.length>10) chatTurns=chatTurns.slice(-10);
+  const bubble=addMsg("b","Thinking…"); chatCtl=new AbortController(); $("stopBtn").hidden=false;
+  try{
+    const opts={cache:false,signal:chatCtl.signal,onText:({text})=>{bubble.textContent=text;$("chat").scrollTop=1e9;}};
+    if(canTools) opts.tools=TOOLS;
+    const input=[{role:"user",content:AGENT_RULES+(canTools?"":"\n\nCurrent results:\n"+JSON.stringify(summary()))},...chatTurns];
+    const {text}=await sample(input,opts);
+    bubble.textContent=text; chatTurns.push({role:"assistant",content:text});
+  }catch(err){
+    chatTurns.pop();
+    if(err.code==="cancelled"){bubble.textContent=err.text||"Stopped.";}
+    else if(["not_granted","sampling_disabled","not_declared","capability_disabled","capability_removed"].includes(err.code)){
+      sample=null; claudeState="off"; renderStatus(); setChatMode(); bubble.textContent=await offlineAnswer(q);
+    } else if(err.code==="rate_limited"){bubble.textContent=(err.text?err.text+"\n\n":"")+"Claude is busy for this account. Try again in a minute.";}
+    else {bubble.textContent=(err.text?err.text+"\n\n":"")+"That didn't work. Please try again.";}
+  }finally{$("askBtn").disabled=false;$("stopBtn").hidden=true;}
+};
+$("stopBtn").onclick=()=>chatCtl?.abort();
+function setChatMode(){
+  $("chatMode").textContent = sample ? "Claude is connected. It runs on your own Claude account, and the first question asks your permission." :
+    "Rules-only mode: Claude isn't available in this view, so a built-in assistant answers the common questions.";
+}
+async function draftNote(id,btn){
+  const r=results[id], a=APPTS.find(x=>x.id===id);
+  const facts={appt_id:id,time:a.time,patient:a.patient,service:SERVICES[a.cpt],plan:PAYERS[a.payer].name,action:r.action,reasons:r.findings.map(x=>x.text),patient_cost:r.f.covered&&r.f.active?r.f.cost:null};
+  if(!sample){notes[id]=`${a.patient} · ${SERVICES[a.cpt]} at ${a.time}\n${r.findings.map(x=>"• "+x.text).join("\n")}\nNext step: call the patient before the visit.`;renderAppts();return;}
+  btn.disabled=true; btn.textContent="Drafting…";
+  try{
+    const {text}=await sample("Write a note of at most 3 short lines for clinic front-desk staff about this appointment: the problem, then the next step. Use only these facts and no medical advice. Plain text, no heading.\n\n"+JSON.stringify(facts),{modelTier:"quick"});
+    notes[id]=text.trim();
+  }catch(err){ if(err.code==="not_granted"){sample=null;claudeState="off";renderStatus();setChatMode();} notes[id]="Couldn't draft a note right now."; }
+  renderAppts();
+}
+
+/* ---------------- start ---------------- */
+fillEndpoints(); $("apiPayer").innerHTML=Object.entries(PAYERS).map(([k,p])=>`<option value="${k}">${esc(p.name)}</option>`).join("");
+$("apiBody").value=sampleBody(); updateUrl();
+fillAddForm(); renderSettings(); renderAppts(); kpis(); roi(); renderStatus(); pingAll(); setChatMode();
+try{const t=localStorage.getItem("vr-tab");if(t&&$("p-"+t))selectTab(t);}catch{}
+(async()=>{
+  try{
+    const s=window.claude?await window.claude.use("sample"):null;
+    if(s){sample=s; const lim=await s.limits().catch(()=>null); canTools=!!lim?.tools; claudeState="on";}
+    else claudeState="off";
+  }catch{claudeState="off";}
+  renderStatus(); setChatMode();
+})();
+</script>
+
+</body>
+</html>
