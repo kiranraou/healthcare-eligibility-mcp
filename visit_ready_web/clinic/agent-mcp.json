@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "visit_ready_clinic",
+  "front_man": "visit_ready_agent",
+  "available": false,
+  "reason": "This is a static bundle; a public MCP facade requires an application host."
+}

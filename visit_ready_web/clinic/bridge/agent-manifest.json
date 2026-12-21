@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "visit_ready_clinic"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

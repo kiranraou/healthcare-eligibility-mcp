@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visit Ready Clinic · demo</title>
+<meta name="description" content="Demo clinic whose agent checks tomorrow's appointments against a health plan's agent and API, and flags only the visits that need a person.">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="assistant.css">
+<script type="module" src="script.js"></script>
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<header class="hero">
+  <p class="tag">Demo clinic · synthetic patients</p>
+  <h1>Visit Ready Clinic</h1>
+  <p>When a patient calls to book, our scheduling team checks their insurance: is coverage active, is the service covered, is prior authorization needed, and what will the patient pay. Here the clinic's agent runs those checks against the health plan's agent and API, at booking and again before the visit, and shows staff only the visits that need a person.</p>
+  <p class="links"><a href="#schedule">Clearance board</a> · <a href="#assistant">Ask the clinic agent</a> · <a href="../health_plan/">Maple Care Health Plan</a> · <a href="agent-manifest.json">Agent manifest</a></p>
+</header>
+<main>
+  <section id="schedule" class="card" aria-labelledby="schedule-heading">
+    <h2 id="schedule-heading">Tomorrow's clearance board</h2>
+    <div class="row">
+      <button id="run-clearance" type="button">Run clearance</button>
+      <label>Estimate needed above ($) <input id="threshold" type="number" min="0" step="50" value="300"></label>
+      <label class="check"><input id="outage" type="checkbox"> Simulate health plan outage</label>
+    </div>
+    <p id="summary" role="status" class="result">Clearance has not run yet.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Time</th><th>Visit</th><th>Patient (synthetic)</th><th>Plan</th><th>Service</th><th>Status</th><th>What a person should do</th><th>Patient pays</th><th>Estimate</th></tr></thead>
+        <tbody id="schedule-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="estimate-heading">
+    <h2 id="estimate-heading">Send a cost estimate</h2>
+    <form id="estimate-form" class="row">
+      <label>Visit id <input id="estimate-visit" placeholder="A-107" required></label>
+      <button type="submit">Send estimate (simulated)</button>
+    </form>
+    <p id="estimate-result" role="status" class="muted"></p>
+  </section>
+
+  <section class="card" aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol class="steps">
+      <li>The patient books with the clinic. The clinic keeps their card details: plan, coverage dates, deductible owed, any authorization on file.</li>
+      <li>The clinic agent reads Maple Care's public benefit API and applies rules COV0 to COV5.</li>
+      <li>For a question the API doesn't answer, it asks Maple Care's own agent, after you agree on a consent card. Only the plan and procedure code are sent, never patient details.</li>
+      <li>Staff see a short list of visits that need a person, with the action to take. Sending a cost estimate always asks you first.</li>
+    </ol>
+  </section>
+
+  <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Ask the clinic agent</h2>
+    <p>Ask it to run clearance, explain why a visit needs a person, check a coverage question with Maple Care, or send a cost estimate.</p>
+    <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+    <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div class="assistant-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </div>
+  </section>
+</main>
+<footer class="muted">Visit Ready Clinic is a fictional demo for the Open Agentic Web Challenge. All patients and plans are synthetic.</footer>
+</body>
+</html>

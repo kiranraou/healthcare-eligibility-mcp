@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "visit_ready_clinic",
+      "front_man": "visit_ready_agent",
+      "aliases": [
+        "visit_ready_clinic",
+        "visit_ready_agent"
+      ],
+      "url": "visit_ready_clinic"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

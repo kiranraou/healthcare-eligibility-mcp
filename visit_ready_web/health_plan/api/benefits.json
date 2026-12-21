@@ -1,0 +1,95 @@
+{
+  "payer": "Maple Care Health Plan",
+  "demo": true,
+  "currency": "USD",
+  "plans": [
+    {
+      "planId": "PPO_GOLD",
+      "name": "Maple PPO Gold",
+      "deductible": 500,
+      "officeCopay": 25,
+      "coinsurancePct": 20
+    },
+    {
+      "planId": "HMO_SILVER",
+      "name": "Maple HMO Silver",
+      "deductible": 1500,
+      "officeCopay": 40,
+      "coinsurancePct": 30
+    }
+  ],
+  "services": [
+    {
+      "planId": "PPO_GOLD",
+      "cpt": "71046",
+      "service": "Chest X-ray",
+      "covered": true,
+      "priorAuthRequired": false,
+      "allowedAmount": 90,
+      "copayApplies": false
+    },
+    {
+      "planId": "PPO_GOLD",
+      "cpt": "73721",
+      "service": "Knee MRI",
+      "covered": true,
+      "priorAuthRequired": true,
+      "allowedAmount": 950,
+      "copayApplies": false
+    },
+    {
+      "planId": "PPO_GOLD",
+      "cpt": "97110",
+      "service": "Physical therapy",
+      "covered": true,
+      "priorAuthRequired": false,
+      "allowedAmount": 60,
+      "copayApplies": false
+    },
+    {
+      "planId": "PPO_GOLD",
+      "cpt": "99213",
+      "service": "Office visit",
+      "covered": true,
+      "priorAuthRequired": false,
+      "allowedAmount": 110,
+      "copayApplies": true
+    },
+    {
+      "planId": "HMO_SILVER",
+      "cpt": "71046",
+      "service": "Chest X-ray",
+      "covered": true,
+      "priorAuthRequired": false,
+      "allowedAmount": 80,
+      "copayApplies": false
+    },
+    {
+      "planId": "HMO_SILVER",
+      "cpt": "73721",
+      "service": "Knee MRI",
+      "covered": true,
+      "priorAuthRequired": true,
+      "allowedAmount": 820,
+      "copayApplies": false
+    },
+    {
+      "planId": "HMO_SILVER",
+      "cpt": "97110",
+      "service": "Physical therapy",
+      "covered": false,
+      "priorAuthRequired": false,
+      "allowedAmount": 0,
+      "copayApplies": false
+    },
+    {
+      "planId": "HMO_SILVER",
+      "cpt": "99213",
+      "service": "Office visit",
+      "covered": true,
+      "priorAuthRequired": false,
+      "allowedAmount": 95,
+      "copayApplies": true
+    }
+  ]
+}

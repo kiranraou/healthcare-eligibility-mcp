@@ -1,0 +1,79 @@
+{
+  "brand": "Maple Care Health Plan Agent",
+  "networks": [
+    {
+      "name": "maple_care_health_plan",
+      "front_man": "health_plan_agent",
+      "hocon": "./maple_care_health_plan.network.json",
+      "description": "Ask Maple Care Health Plan whether a service is covered on a demo plan, whether it needs prior authorization, and what the patient would pay.",
+      "tags": [
+        "agentified-website",
+        "healthcare",
+        "eligibility",
+        "prior-authorization"
+      ],
+      "sample_queries": [
+        "Does a knee MRI (73721) need prior authorization on HMO Silver?",
+        "What would a patient on HMO Silver with $1,300 of deductible left pay for a knee MRI?",
+        "Which services are not covered on HMO Silver?",
+        "Is member M-002 eligible today, and can you approve her MRI?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "maple_care_health_plan",
+    "front_man": "health_plan_agent",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d5c45"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "maple_care_health_plan",
+        "front_man": "health_plan_agent",
+        "aliases": [
+          "maple_care_health_plan",
+          "health_plan_agent"
+        ],
+        "url": "maple_care_health_plan"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_plan_benefits",
+      "check_service"
+    ]
+  }
+}
