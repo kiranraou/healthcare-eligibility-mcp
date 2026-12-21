@@ -5,7 +5,7 @@
       "name": "visit_ready_clinic",
       "front_man": "visit_ready_agent",
       "hocon": "./visit_ready_clinic.network.json",
-      "description": "Run insurance clearance on tomorrow's appointments, explain which visits need a person and why, ask the health plan's agent about coverage, and send a cost estimate after you confirm.",
+      "description": "Check insurance for every appointment in the next two weeks, manage prior authorizations, ask the health plan's agent about coverage, send cost estimates after you confirm, and work out the ROI.",
       "tags": [
         "agentified-website",
         "healthcare",
@@ -14,10 +14,10 @@
         "front-desk"
       ],
       "sample_queries": [
-        "Run clearance for tomorrow and tell me which visits need a person.",
-        "Why does A-102 need a person, and what should the front desk do?",
-        "Ask Maple Care whether a knee MRI on HMO Silver needs prior authorization.",
-        "Send the cost estimate for A-107."
+        "Run clearance and tell me which visits next week need a person.",
+        "What does A-109 need before the surgery, and by when?",
+        "Draft and submit the prior authorization for A-109.",
+        "What is the ROI for a clinic with 200 visits a day?"
       ]
     }
   ],
@@ -76,8 +76,12 @@
     "agentTools": [
       "get_schedule",
       "get_visit_check",
+      "estimate_roi",
       "update_clearance_settings",
       "run_clearance",
+      "prepare_prior_auth",
+      "submit_prior_auth",
+      "record_prior_auth_decision",
       "send_cost_estimate"
     ],
     "bridge": "./bridge/action-bridge.html"

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Visit Ready Clinic · demo</title>
-<meta name="description" content="Demo clinic whose agent checks tomorrow's appointments against a health plan's agent and API, and flags only the visits that need a person.">
+<title>Visit Ready · insurance clearance agent</title>
+<meta name="description" content="One web app where a clinic's AI agents check insurance for the next two weeks of appointments, manage prior authorizations with a health plan's agent, and show the ROI.">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="assistant.css">
 <script type="module" src="script.js"></script>
@@ -12,51 +12,69 @@
 </head>
 <body>
 <header class="hero">
-  <p class="tag">Demo clinic · synthetic patients</p>
-  <h1>Visit Ready Clinic</h1>
-  <p>When a patient calls to book, our scheduling team checks their insurance: is coverage active, is the service covered, is prior authorization needed, and what will the patient pay. Here the clinic's agent runs those checks against the health plan's agent and API, at booking and again before the visit, and shows staff only the visits that need a person.</p>
-  <p class="links"><a href="#schedule">Clearance board</a> · <a href="#assistant">Ask the clinic agent</a> · <a href="../health_plan/">Maple Care Health Plan</a> · <a href="agent-manifest.json">Agent manifest</a></p>
+  <p class="tag">Visit Ready · demo clinic · synthetic patients</p>
+  <h1>Visit Ready</h1>
+  <p>When a patient books, the clinic has to confirm their insurance before the visit: is coverage active, is the service covered, does it need prior authorization, and what will the patient pay. Visit Ready's agents check every appointment for the next two weeks against the health plan, work the prior authorizations, and show staff only the visits that need a person, with the next step for each.</p>
+  <nav class="links" aria-label="Sections"><a href="#schedule">Work queue</a> · <a href="#prior-auth">Prior authorizations</a> · <a href="#roi">ROI</a> · <a href="#assistant">Ask the agents</a> · <a href="#how">How it works</a></nav>
 </header>
 <main>
   <section id="schedule" class="card" aria-labelledby="schedule-heading">
-    <h2 id="schedule-heading">Tomorrow's clearance board</h2>
+    <h2 id="schedule-heading">Work queue: next two weeks</h2>
     <div class="row">
       <button id="run-clearance" type="button">Run clearance</button>
       <label>Estimate needed above ($) <input id="threshold" type="number" min="0" step="50" value="300"></label>
       <label class="check"><input id="outage" type="checkbox"> Simulate health plan outage</label>
     </div>
+    <div class="chips" role="group" aria-label="Which visits to show">
+      <button id="win-today" type="button" class="chip">Today</button>
+      <button id="win-tomorrow" type="button" class="chip">Tomorrow</button>
+      <button id="win-this_week" type="button" class="chip">This week</button>
+      <button id="win-next_week" type="button" class="chip">Next week</button>
+      <button id="win-all" type="button" class="chip">Next 2 weeks</button>
+    </div>
     <p id="summary" role="status" class="result">Clearance has not run yet.</p>
     <div class="scroll">
       <table>
-        <thead><tr><th>Time</th><th>Visit</th><th>Patient (synthetic)</th><th>Plan</th><th>Service</th><th>Status</th><th>What a person should do</th><th>Patient pays</th><th>Estimate</th></tr></thead>
+        <thead><tr><th>Date</th><th>Time</th><th>Visit</th><th>Patient (synthetic)</th><th>Plan</th><th>Service</th><th>Status</th><th>Next step</th><th>Patient pays</th><th>Estimate</th></tr></thead>
         <tbody id="schedule-body"></tbody>
       </table>
     </div>
   </section>
 
-  <section class="card" aria-labelledby="estimate-heading">
-    <h2 id="estimate-heading">Send a cost estimate</h2>
-    <form id="estimate-form" class="row">
-      <label>Visit id <input id="estimate-visit" placeholder="A-107" required></label>
-      <button type="submit">Send estimate (simulated)</button>
-    </form>
-    <p id="estimate-result" role="status" class="muted"></p>
+  <section id="prior-auth" class="card" aria-labelledby="pa-heading">
+    <h2 id="pa-heading">Prior authorizations</h2>
+    <p class="muted">Every visit whose service needs the plan's approval, with the plan's decision time and required documents. Draft, submit (simulated) and record the decision here or ask the agents.</p>
+    <p id="pa-empty" class="muted"></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Visit</th><th>Visit date</th><th>Service</th><th>Status</th><th>Deadline</th><th>Documents the plan requires</th><th>Action</th></tr></thead>
+        <tbody id="pa-body"></tbody>
+      </table>
+    </div>
   </section>
 
-  <section class="card" aria-labelledby="how-heading">
-    <h2 id="how-heading">How it works</h2>
-    <ol class="steps">
-      <li>The patient books with the clinic. The clinic keeps their card details: plan, coverage dates, deductible owed, any authorization on file.</li>
-      <li>The clinic agent reads Maple Care's public benefit API and applies rules COV0 to COV5.</li>
-      <li>For a question the API doesn't answer, it asks Maple Care's own agent, after you agree on a consent card. Only the plan and procedure code are sent, never patient details.</li>
-      <li>Staff see a short list of visits that need a person, with the action to take. Sending a cost estimate always asks you first.</li>
-    </ol>
+  <section id="roi" class="card" aria-labelledby="roi-heading">
+    <h2 id="roi-heading">Return on investment</h2>
+    <div class="roi">
+      <div class="roi-inputs">
+        <label>Visits per day <input id="roi-visitsPerDay" type="number" min="0" step="any"></label>
+        <label>Working days a year <input id="roi-workingDaysPerYear" type="number" min="0" step="any"></label>
+        <label>Minutes per manual check <input id="roi-minutesPerManualCheck" type="number" min="0" step="any"></label>
+        <label>Staff cost per hour ($) <input id="roi-staffCostPerHour" type="number" min="0" step="any"></label>
+        <label>Claims denied today (%) <input id="roi-denialRatePct" type="number" min="0" step="any"></label>
+        <label>Denials prevented (%) <input id="roi-denialsPreventedPct" type="number" min="0" step="any"></label>
+        <label>Rework cost per denial ($) <input id="roi-reworkCostPerDenial" type="number" min="0" step="any"></label>
+        <label>Platform cost a year ($) <input id="roi-annualPlatformCost" type="number" min="0" step="any"></label>
+      </div>
+      <table class="roi-out"><tbody id="roi-out"></tbody></table>
+    </div>
+    <p id="roi-basis" class="muted"></p>
   </section>
 
   <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
-    <h2 id="assistant-heading">Ask the clinic agent</h2>
-    <p>Ask it to run clearance, explain why a visit needs a person, check a coverage question with Maple Care, or send a cost estimate.</p>
-    <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+    <h2 id="assistant-heading">Ask the agents</h2>
+    <p>Three agents work together here. The <strong>clearance agent</strong> runs the checks and answers you. It hands prior authorization work to the <strong>prior-auth agent</strong>, and asks <strong>Maple Care Health Plan's agent</strong>, which runs on the health plan's own website, about coverage rules. You only use this page.</p>
+    <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens, and before the agent contacts another site.</p>
     <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
     <div id="agent-app">
       <div data-ns-slot="header"></div>
@@ -67,7 +85,18 @@
       <div data-ns-slot="settings"></div>
     </div>
   </section>
+
+  <section id="how" class="card" aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol class="steps">
+      <li>The patient books with the clinic. The clinic keeps their card details: plan, coverage dates, deductible owed, prior authorization history.</li>
+      <li>Clearance reads Maple Care's public benefit API and checks each visit in the next 14 days: plan recognized, coverage active on the visit date, service covered, prior authorization on time, patient cost.</li>
+      <li>Each flag comes with the next step. Prior authorization flags carry the plan's decision time, the send-by date and the documents to attach.</li>
+      <li>The agents explain, draft and submit, but a person approves anything that cannot be undone. Only the plan id, procedure code and deductible go to the health plan, never patient details.</li>
+    </ol>
+    <p class="muted">Rule codes: COV0 plan API down · COV1 plan not recognized · COV2 coverage ends before the visit · COV3 not covered · PA1 prior auth to send · PA2 prior auth can't be decided in time · PA3 waiting on the plan · PA4 prior auth denied · EST1 send a cost estimate. Partner site: <a href="../health_plan/">Maple Care Health Plan</a>. Agent files: <a href="agent-manifest.json">manifest</a>.</p>
+  </section>
 </main>
-<footer class="muted">Visit Ready Clinic is a fictional demo for the Open Agentic Web Challenge. All patients and plans are synthetic.</footer>
+<footer class="muted">Visit Ready is an open-source demo for the Open Agentic Web Challenge. All patients, plans and prices are synthetic. Prior authorization submissions and estimates are simulated.</footer>
 </body>
 </html>

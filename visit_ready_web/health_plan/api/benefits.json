@@ -21,6 +21,23 @@
   "services": [
     {
       "planId": "PPO_GOLD",
+      "cpt": "29881",
+      "service": "Knee arthroscopy (surgery)",
+      "covered": true,
+      "priorAuthRequired": true,
+      "allowedAmount": 2400,
+      "copayApplies": false,
+      "priorAuthTurnaroundDays": 3,
+      "priorAuthDocuments": [
+        "Clinical notes from the last 60 days",
+        "Knee MRI report",
+        "Failed conservative treatment documented",
+        "Surgeon's operative plan",
+        "ICD-10 diagnosis code"
+      ]
+    },
+    {
+      "planId": "PPO_GOLD",
       "cpt": "71046",
       "service": "Chest X-ray",
       "covered": true,
@@ -35,7 +52,14 @@
       "covered": true,
       "priorAuthRequired": true,
       "allowedAmount": 950,
-      "copayApplies": false
+      "copayApplies": false,
+      "priorAuthTurnaroundDays": 3,
+      "priorAuthDocuments": [
+        "Clinical notes from the last 60 days",
+        "6 weeks of physiotherapy or medication documented",
+        "Knee X-ray report",
+        "ICD-10 diagnosis code"
+      ]
     },
     {
       "planId": "PPO_GOLD",
@@ -57,6 +81,23 @@
     },
     {
       "planId": "HMO_SILVER",
+      "cpt": "29881",
+      "service": "Knee arthroscopy (surgery)",
+      "covered": true,
+      "priorAuthRequired": true,
+      "allowedAmount": 2100,
+      "copayApplies": false,
+      "priorAuthTurnaroundDays": 5,
+      "priorAuthDocuments": [
+        "Clinical notes from the last 60 days",
+        "Knee MRI report",
+        "Failed conservative treatment documented",
+        "Surgeon's operative plan",
+        "ICD-10 diagnosis code"
+      ]
+    },
+    {
+      "planId": "HMO_SILVER",
       "cpt": "71046",
       "service": "Chest X-ray",
       "covered": true,
@@ -71,7 +112,14 @@
       "covered": true,
       "priorAuthRequired": true,
       "allowedAmount": 820,
-      "copayApplies": false
+      "copayApplies": false,
+      "priorAuthTurnaroundDays": 5,
+      "priorAuthDocuments": [
+        "Clinical notes from the last 60 days",
+        "6 weeks of physiotherapy or medication documented",
+        "Knee X-ray report",
+        "ICD-10 diagnosis code"
+      ]
     },
     {
       "planId": "HMO_SILVER",

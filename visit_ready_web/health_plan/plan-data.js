@@ -18,7 +18,17 @@ export class PlanData {
     "71046": "Chest X-ray",
     "73721": "Knee MRI",
     "97110": "Physical therapy",
+    "29881": "Knee arthroscopy (surgery)",
   };
+
+  // Prior authorization rules for services that need it: how many calendar days the plan
+  // takes to decide, and what the clinic must send.
+  static PRIOR_AUTH = {
+    "73721": {documents: ["Clinical notes from the last 60 days", "6 weeks of physiotherapy or medication documented", "Knee X-ray report", "ICD-10 diagnosis code"]},
+    "29881": {documents: ["Clinical notes from the last 60 days", "Knee MRI report", "Failed conservative treatment documented", "Surgeon's operative plan", "ICD-10 diagnosis code"]},
+  };
+
+  static PA_TURNAROUND_DAYS = {PPO_GOLD: 3, HMO_SILVER: 5};
 
   // plan|cpt -> covered, prior authorization required, allowed amount (USD), copay applies.
   static BENEFITS = {
@@ -30,6 +40,8 @@ export class PlanData {
     "HMO_SILVER|71046": {covered: true, priorAuth: false, allowed: 80, copay: false},
     "HMO_SILVER|73721": {covered: true, priorAuth: true, allowed: 820, copay: false},
     "HMO_SILVER|97110": {covered: false, priorAuth: false, allowed: 0, copay: false},
+    "PPO_GOLD|29881": {covered: true, priorAuth: true, allowed: 2400, copay: false},
+    "HMO_SILVER|29881": {covered: true, priorAuth: true, allowed: 2100, copay: false},
   };
 
   /**
@@ -61,7 +73,8 @@ export class PlanData {
       for (const cpt of PlanData.serviceCodes()) {
         const b = PlanData.BENEFITS[`${planId}|${cpt}`];
         rows.push({planId, cpt, service: PlanData.SERVICES[cpt], covered: b.covered,
-          priorAuthRequired: b.priorAuth, allowedAmount: b.allowed, copayApplies: b.copay});
+          priorAuthRequired: b.priorAuth, allowedAmount: b.allowed, copayApplies: b.copay,
+          ...PlanData.priorAuthRules(planId, cpt, b)});
       }
     }
     return {
@@ -71,6 +84,18 @@ export class PlanData {
       plans: PlanData.planIds().map((id) => ({planId: id, ...PlanData.PLANS[id]})),
       services: rows,
     };
+  }
+
+  /**
+   * The prior authorization rules for one covered service that needs it.
+   *
+   * :return: {priorAuthTurnaroundDays, priorAuthDocuments}, or {} when none is needed.
+   */
+  static priorAuthRules(planId, cpt, b) {
+    if (!b.priorAuth || !b.covered) {
+      return {};
+    }
+    return {priorAuthTurnaroundDays: PlanData.PA_TURNAROUND_DAYS[planId], priorAuthDocuments: [...PlanData.PRIOR_AUTH[cpt].documents]};
   }
 
   /**
@@ -99,7 +124,7 @@ export class PlanData {
     const result = {ok: true, payer: PlanData.PAYER, planId, planName: plan.name, cpt,
       service: PlanData.SERVICES[cpt], covered: b.covered, priorAuthRequired: b.priorAuth,
       allowedAmount: b.covered ? b.allowed : 0, patientCost: null,
-      basis: "Not covered: the patient pays the clinic's self-pay price."};
+      basis: "Not covered: the patient pays the clinic's self-pay price.", ...PlanData.priorAuthRules(planId, cpt, b)};
     if (b.covered) {
       let cost;
       if (b.copay) {

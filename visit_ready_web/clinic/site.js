@@ -14,7 +14,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "I can run insurance clearance on tomorrow's appointments, explain why a visit needs a person, ask Maple Care Health Plan about coverage and prior authorization, and send a patient a cost estimate once you confirm.";
+  static GREETING = "I can check insurance for every appointment in the next two weeks, explain what each flagged visit needs, draft and submit prior authorization requests, ask Maple Care Health Plan about coverage, send cost estimates and work out the ROI. I ask before anything that can't be undone.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after
@@ -22,6 +22,12 @@ export class AssistantMount {
    * leave this empty.
    */
   static DIALOGS = {
+    "submit_prior_auth": {
+      title: "Submit this prior authorization request?",
+      sentence: "The request below goes to Maple Care's provider portal (simulated in this demo). It cannot be withdrawn here.",
+      confirm: "Submit the request",
+      decline: "Don't submit",
+    },
     "send_cost_estimate": {
       title: "Send this cost estimate to the patient?",
       sentence: "The patient will get the estimate below in their patient portal. It cannot be unsent.",
@@ -211,6 +217,18 @@ export class AssistantMount {
    * :return: Details by label, {refusal: reason}, or {} when the action has none.
    */
   static reviewDetails(action, args) {
+    if (action === "submit_prior_auth") {
+      const check = App.page.checkSubmit(args);
+      if (!check.ok) {
+        return {refusal: check.reason};
+      }
+      return {
+        "Visit": `${check.appt.id} on ${check.appt.date}`,
+        "Service": `${check.check.service} (${check.appt.cpt}), plan ${check.appt.planId}`,
+        "Decision time": `${check.check.priorAuth.turnaroundDays} days`,
+        "Documents": check.check.priorAuth.documents.join("; "),
+      };
+    }
     if (action === "send_cost_estimate") {
       const check = App.page.checkEstimate(args);
       if (!check.ok) {

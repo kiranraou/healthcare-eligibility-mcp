@@ -112,6 +112,11 @@ test("the plan's cost rules give the expected numbers", () => {
   assert.equal(cost("HMO_SILVER", "73721", 1300), 820);
   assert.equal(cost("PPO_GOLD", "73721", 0), 190);
   assert.equal(cost("HMO_SILVER", "97110", 0), null);
+  assert.equal(cost("PPO_GOLD", "29881", 0), 480);
+  const mri = PlanData.checkService({planId: "HMO_SILVER", cpt: "73721"});
+  assert.equal(mri.priorAuthTurnaroundDays, 5);
+  assert.ok(mri.priorAuthDocuments.includes("Knee X-ray report"));
+  assert.equal(PlanData.checkService({planId: "PPO_GOLD", cpt: "99213"}).priorAuthDocuments, undefined);
 });
 
 test("api/benefits.json matches plan-data.js", async () => {

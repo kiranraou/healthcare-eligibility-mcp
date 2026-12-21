@@ -1,54 +1,54 @@
 # Visit Ready: agentic web edition (POC)
 
-Two agentified websites that work together on the open agentic web, built for the
-[Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/).
+One web app where a clinic's AI agents check insurance for the next two weeks of
+appointments, manage prior authorizations, and work with a health plan's own agent on another
+website. Built for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/).
 
-| Site | Folder | What it does |
-| --- | --- | --- |
-| **Visit Ready Clinic** | `clinic/` | The hospital side. Its agent runs insurance clearance on tomorrow's appointments, explains which visits need a person and why, asks the health plan's agent about coverage, and sends a patient a cost estimate only after staff confirm. |
-| **Maple Care Health Plan** | `health_plan/` | A demo payer. It publishes a public benefit API (`api/benefits.json`) and its own agent, which answers plan-level coverage, prior-authorization and cost questions. |
+**Open one page: `clinic/`.** The health plan site (`health_plan/`) is the partner the clinic's
+agents call in the background; nobody needs to open it.
 
 All patients, plans and prices are synthetic. No real PHI.
 
 ## The problem
 
-When a patient calls to book, the hospital's scheduling team checks their insurance by phone or
-payer portal: is coverage active, is the service covered, is prior authorization needed, what
-will the patient pay. Misses turn into denied claims, cancelled visits and surprise bills.
+When a patient books, the clinic must confirm their insurance before the visit: is coverage
+active on the visit date, is the service covered, does it need prior authorization (PA), and what
+will the patient pay. Staff do this by phone and payer portal. Misses become denied claims,
+cancelled visits, late PAs and surprise bills.
 
-## How it works
+## What the app does
 
-1. The patient books with the clinic. The clinic keeps the card details: plan, coverage dates,
-   deductible owed, any authorization on file.
-2. The clinic page reads Maple Care's public benefit API and applies rules:
+| Section | What staff get |
+| --- | --- |
+| Work queue | Every appointment for today and the next 14 days, filtered by Today, Tomorrow, This week, Next week or all. Each visit is Ready, Waiting on the plan, or Needs a person, with the next step. |
+| Prior authorizations | Each visit whose service needs PA: status, the send-by date (visit date minus the plan's decision time), the documents the plan requires, and buttons to draft, submit (simulated) and record the decision. |
+| Cost estimates | Visits above the cost threshold get a Send estimate button (simulated, confirmed first). |
+| ROI | Yearly staff hours and cost saved, denials avoided, rework saved, return on platform cost and payback. Every input is a parameter. |
+| Ask the agents | Chat with the agents (bring your own LLM key). |
 
-   | Rule | Meaning | What a person does |
-   | --- | --- | --- |
-   | COV0 | Health plan API unreachable | Check by phone or portal |
-   | COV1 | Plan not recognized | Ask for a current card |
-   | COV2 | Coverage not active on the visit date | New insurance or self-pay |
-   | COV3 | Service not covered | Discuss self-pay or an alternative |
-   | COV4 | Prior auth required, none on file | Request it before the visit |
-   | COV5 | Patient cost above the threshold | Send a cost estimate |
+### Rules and next steps
 
-3. For a question the API doesn't answer, the clinic agent asks **Maple Care's own agent**
-   (agent-to-agent, across sites). The visitor approves a consent card first. Only the plan id,
-   procedure code and deductible go across, never patient details.
-4. Staff see a short list (3 ready, 5 need a person in the demo data). Sending a cost estimate
-   is irreversible, so the browser always asks first.
+| Code | Meaning | Next step |
+| --- | --- | --- |
+| COV0 | Health plan API unreachable | Check by phone or portal |
+| COV1 | Plan not recognized | Ask for a current card |
+| COV2 | Coverage ends before the visit | New insurance or self-pay |
+| COV3 | Service not covered | Self-pay or an alternative |
+| PA1 | PA needed, not sent | Send by the send-by date |
+| PA2 | PA can't be decided before the visit | Ask the plan for an urgent review, or reschedule |
+| PA3 | PA submitted | Wait; follow up if no decision by the expected date |
+| PA4 | PA denied | Peer-to-peer review or appeal, or reschedule |
+| EST1 | Patient cost above the threshold | Send a cost estimate |
+
+### Agents (three, one page)
+
+| Agent | Where it runs | What it does |
+| --- | --- | --- |
+| `visit_ready_agent` (front) | Clinic page | Runs clearance, explains flags, sends estimates (confirmed), works out ROI. Delegates PA work and asks the partner. |
+| `prior_auth_agent` | Clinic page | Reads a visit's PA needs, drafts the packet, submits it (confirmed), records the plan's decision. |
+| `health_plan_agent` | Maple Care's site, called across sites | Answers plan-level coverage, PA and cost questions. Receives only plan id, procedure code and deductible owed, never patient details. |
 
 **Principle:** the LLM handles language, rules handle policy, people approve what matters.
-
-## Agents
-
-| Agent | Site | Tools |
-| --- | --- | --- |
-| `visit_ready_agent` (front) | Clinic | get_schedule, get_visit_check (read); update_clearance_settings, run_clearance (write); send_cost_estimate (irreversible, confirmed); the Maple Care partner network |
-| `health_plan_agent` (front) | Health plan | get_plan_benefits, check_service (read, shared with every site through the action bridge) |
-
-Each site's assistant runs in the browser. The visitor brings their own LLM key (default
-router: Mozilla Otari, model `alibaba/qwen3.8-flash`) in the site's AI model settings. No key is
-stored in this repo.
 
 ## Run it on your computer
 
@@ -59,18 +59,19 @@ python serve.py 8081
 python serve.py 8080
 ```
 
-Open **http://127.0.0.1:8080/clinic/** (type `127.0.0.1`, not `localhost`: the two sites must be
+Open **http://127.0.0.1:8080/** (it opens the clinic app) (type `127.0.0.1`, not `localhost`: the two sites must be
 on different addresses for the consent card to appear). Then:
 
-1. **Run clearance** on the board. You should see 3 ready, 5 need a person.
+1. **Run clearance**. You should see 12 visits: 4 ready, 1 waiting on the plan, 7 need a person. Try the Today, Tomorrow, This week and Next week filters.
 2. Tick **Simulate health plan outage** and run again: every visit shows COV0.
 3. In **Ask the clinic agent**, open the AI model settings and add your Otari key (set a spending
    limit), then try:
-   - "Run clearance for tomorrow and tell me which visits need a person."
-   - "Why does A-102 need a person?"
+   - "Run clearance and tell me which visits next week need a person."
+   - "What does A-109 need before the surgery, and by when?"
+   - "Draft and submit the prior authorization for A-109." (the confirmation dialog appears)
+   - "What is the ROI for a clinic with 200 visits a day?"
    - "Ask Maple Care whether a knee MRI on HMO Silver needs prior authorization." (approve the
      consent card)
-   - "Send the cost estimate for A-107." (the confirmation dialog appears)
 4. Delete the saved key in settings when you finish.
 
 ## Run it on Databricks Free Edition (no laptop server)
@@ -83,8 +84,7 @@ agent at the health plan inside the same app.
 2. **Compute → Apps → Create app → Create a custom app.** Name it `visit-ready`, then **Create**.
 3. On the app page click **Deploy**, choose the folder
    `.../healthcare-eligibility-mcp/visit_ready_web`, and click **Deploy**.
-4. When it shows **Running**, open the app URL and add `/clinic/` to it, e.g.
-   `https://visit-ready-<workspace-id>.aws.databricksapps.com/clinic/`.
+4. When it shows **Running**, open the app URL. It opens the clinic app.
 
 Databricks Apps open only for people signed in to your workspace, so use this for your own
 testing and the manager demo. Judges need the public GitHub Pages link.
@@ -93,7 +93,7 @@ testing and the manager demo. Judges need the public GitHub Pages link.
 
 ```
 cd health_plan && node --test "tests/*.test.mjs"   # 7 tests
-cd ../clinic && node --test "tests/*.test.mjs"     # 8 tests
+cd ../clinic && node --test "tests/*.test.mjs"     # 11 tests
 ```
 
 The tests use the real agent runtime with a scripted model: rule codes and costs per visit,
@@ -122,7 +122,8 @@ Never edit generated files (`*.network.json`, `agent-mcp.json`, `.well-known/`, 
 
 - Real member eligibility would go through a clearinghouse (X12 270/271); the demo plan answers
   plan-level questions only.
-- Sending an estimate is simulated: nothing leaves the browser.
+- PA submissions and estimates are simulated: nothing leaves the browser.
+- Dates are relative to today, so the demo schedule never goes stale.
 - A clearance check is not a payer decision.
 
 ## Licence
