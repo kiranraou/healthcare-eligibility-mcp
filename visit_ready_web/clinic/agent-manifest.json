@@ -1,0 +1,85 @@
+{
+  "brand": "Visit Ready Clinic Agent",
+  "networks": [
+    {
+      "name": "visit_ready_clinic",
+      "front_man": "visit_ready_agent",
+      "hocon": "./visit_ready_clinic.network.json",
+      "description": "Run insurance clearance on tomorrow's appointments, explain which visits need a person and why, ask the health plan's agent about coverage, and send a cost estimate after you confirm.",
+      "tags": [
+        "agentified-website",
+        "healthcare",
+        "eligibility",
+        "prior-authorization",
+        "front-desk"
+      ],
+      "sample_queries": [
+        "Run clearance for tomorrow and tell me which visits need a person.",
+        "Why does A-102 need a person, and what should the front desk do?",
+        "Ask Maple Care whether a knee MRI on HMO Silver needs prior authorization.",
+        "Send the cost estimate for A-107."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://localhost:8081"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees, plus page-local actions."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "visit_ready_clinic",
+    "front_man": "visit_ready_agent",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0f4c81"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "visit_ready_clinic",
+        "front_man": "visit_ready_agent",
+        "aliases": [
+          "visit_ready_clinic",
+          "visit_ready_agent"
+        ],
+        "url": "visit_ready_clinic"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "agentTools": [
+      "get_schedule",
+      "get_visit_check",
+      "update_clearance_settings",
+      "run_clearance",
+      "send_cost_estimate"
+    ],
+    "bridge": "./bridge/action-bridge.html"
+  }
+}

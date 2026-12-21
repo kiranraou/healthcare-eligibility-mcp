@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maple Care Health Plan · demo</title>
+<meta name="description" content="Synthetic demo health plan with an agent that answers coverage, prior-authorization and cost questions for clinics. Part of the Visit Ready demo.">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="assistant.css">
+<script type="module" src="script.js"></script>
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<header class="hero">
+  <p class="tag">Demo health plan · synthetic data</p>
+  <h1>Maple Care Health Plan</h1>
+  <p>Clinics and their agents ask us whether a service is covered, whether it needs prior authorization, and what the patient will pay. We answer plan-level questions only: no patient names or member IDs are needed or stored.</p>
+  <p class="links"><a href="api/benefits.json">Public benefit API (JSON)</a> · <a href="agent-manifest.json">Agent manifest</a> · <a href="../clinic/">Visit Ready Clinic</a></p>
+</header>
+<main>
+  <section class="card" aria-labelledby="check-heading">
+    <h2 id="check-heading">Check a service</h2>
+    <form id="check-form" class="row">
+      <label>Plan <select id="check-plan"></select></label>
+      <label>Service <select id="check-service"></select></label>
+      <label>Deductible still owed ($) <input id="check-deductible" type="number" min="0" step="50" placeholder="full deductible"></label>
+      <button type="submit">Check</button>
+    </form>
+    <p id="check-result" role="status" class="result">Pick a plan and a service.</p>
+  </section>
+
+  <section class="card" aria-labelledby="benefits-heading">
+    <h2 id="benefits-heading">Benefits</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Plan</th><th>Service</th><th>Covered</th><th>Prior auth</th><th>Allowed</th><th>Patient pays</th></tr></thead>
+        <tbody id="benefits-body"></tbody>
+      </table>
+    </div>
+    <p class="muted">PPO Gold: $500 deductible, $25 office copay, 20% coinsurance. HMO Silver: $1,500 deductible, $40 office copay, 30% coinsurance.</p>
+  </section>
+
+  <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Ask Maple Care</h2>
+    <p>Ask whether a service is covered on a plan, whether it needs prior authorization, or what a patient would pay.</p>
+    <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+    <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div class="assistant-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </div>
+  </section>
+</main>
+<footer class="muted">Maple Care Health Plan is a fictional demo for the Open Agentic Web Challenge. Not a real insurer.</footer>
+</body>
+</html>
