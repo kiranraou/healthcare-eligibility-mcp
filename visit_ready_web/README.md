@@ -73,6 +73,22 @@ on different addresses for the consent card to appear). Then:
    - "Send the cost estimate for A-107." (the confirmation dialog appears)
 4. Delete the saved key in settings when you finish.
 
+## Run it on Databricks Free Edition (no laptop server)
+
+One Databricks App hosts both sites. `app.yaml` starts `serve.py`, which points the clinic's
+agent at the health plan inside the same app.
+
+1. **Workspace → your Git folder for this repo → branch menu → Pull** (or switch to the branch
+   that has this folder).
+2. **Compute → Apps → Create app → Create a custom app.** Name it `visit-ready`, then **Create**.
+3. On the app page click **Deploy**, choose the folder
+   `.../healthcare-eligibility-mcp/visit_ready_web`, and click **Deploy**.
+4. When it shows **Running**, open the app URL and add `/clinic/` to it, e.g.
+   `https://visit-ready-<workspace-id>.aws.databricksapps.com/clinic/`.
+
+Databricks Apps open only for people signed in to your workspace, so use this for your own
+testing and the manager demo. Judges need the public GitHub Pages link.
+
 ## Tests
 
 ```
