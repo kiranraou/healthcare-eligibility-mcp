@@ -68,12 +68,16 @@ class DualStackServer(http.server.ThreadingHTTPServer):
 def main():
     port = int((sys.argv[1] if len(sys.argv) > 1 else None) or os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
     handler = functools.partial(Handler, directory=HERE)
-    print(f"Serving {HERE} on port {port}. Press Ctrl+C to stop.")
-    try:
-        server = DualStackServer(("::", port), handler)
-    except OSError:
-        # No IPv6 on this computer: IPv4 only.
+    if os.environ.get("DATABRICKS_APP_PORT"):
+        # Databricks Apps reach the app over IPv4 on 0.0.0.0.
         server = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+    else:
+        try:
+            server = DualStackServer(("::", port), handler)
+        except OSError:
+            # No IPv6 on this computer: IPv4 only.
+            server = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+    print(f"Serving {HERE} on port {port}. Clinic: /clinic/  Health plan: /health_plan/  Press Ctrl+C to stop.", flush=True)
     server.serve_forever()
 
 
