@@ -1,45 +1,50 @@
-"""The Visit Ready agents: patient call to claim.
+"""Visit Ready agents: appointment to claim, the way a clinic's revenue cycle actually runs.
 
-Clinic side
-  1. Eligibility Agent      builds an X12 270, sends it to the health plan, parses the 271.
-  2. Scheduling Agent       books an in-network doctor based on the 271 (after the prior-auth window if needed).
-  3. Prior Auth Agent       puts every service that needs authorization in the approval queue.
-  4. Coding & Billing Agent reads the doctor's note, picks ICD-10 and CPT codes, builds the claim (837P).
-Payer side
-  5. Health Plan Agent      answers the 270 with a 271.
+Step 1  Scheduling Agent        help desk books the visit (in-network doctor for the plan on file)
+Step 2  Eligibility Agent       each night, one X12 270 batch per payer for visits in the next 7 days
+        Health Plan Agent       (payer side) answers with a 271 batch: active, inactive, not covered, or AAA rejections
+        Triage Agent            sorts every rejection: fix it (RCM approves the resubmission), front desk calls
+                                the patient, or RCM checks the payer portal by hand
+        Prior Auth Agent        queues services the 271 says need authorization
+Step 3  Coding & Billing Agent  after the visit, reads the note / ambient transcript, codes it, builds the claim
 
-Rules and the 271 decide coverage, booking and holds. Claude (optional) only reads the note, and may only
-choose codes from the master code tables. People approve every authorization and every claim.
+Rules and the 271 decide coverage, routing and holds. Claude (optional) only reads visit notes and may only use
+codes from the master tables. People approve every fix, authorization and claim.
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import random
 import re
 from datetime import date, timedelta
 
 import x12
 
-AGENT_CARDS = [
-    ("Eligibility Agent", "Clinic", "Builds the X12 270 request, sends it to the patient's health plan and reads the 271 reply."),
-    ("Health Plan Agent", "Payer", "Answers a 270 with a 271: coverage dates, benefits, deductible, copay, prior-auth flag."),
-    ("Scheduling Agent", "Clinic", "Books the earliest in-network doctor for the service; waits for the prior-auth window."),
-    ("Prior Auth Agent", "Clinic", "Puts every service that needs authorization in the approval queue with the documents needed."),
-    ("Coding & Billing Agent", "Clinic", "Reads the visit note, picks ICD-10 and CPT codes from the master list, builds the claim."),
-]
-SLOTS = ["09:00", "11:00", "14:00", "16:00"]
+WINDOW_DAYS = 7  # payers answer eligibility for dates of service up to 7 days out
+SLOTS = ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"]
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+ROUTE_FIX, ROUTE_DESK, ROUTE_PORTAL = "Agent fix, RCM approves", "Front desk calls patient", "RCM checks payer portal"
+
+AGENT_CARDS = [
+    ("Scheduling Agent", "Step 1 · clinic", "Books the earliest in-network doctor for the plan on file. Visits more than 7 days out wait for the eligibility window."),
+    ("Eligibility Agent", "Step 2 · clinic", "Each night builds one X12 270 batch per payer for visits in the next 7 days, sends it and reads the 271 batch. Also runs one real-time 270 for urgent visits and resubmissions."),
+    ("Health Plan Agent", "Step 2 · payer", "Answers each subscriber in the 270: coverage and benefits, or an AAA rejection (name, birth date, member ID, not found, date window)."),
+    ("Triage Agent", "Step 2 · RCM", "Reads each rejection's reason code, compares the appointment with the registration record and routes it: fix and resubmit, front desk call, or payer portal check."),
+    ("Prior Auth Agent", "Step 2 · clinic", "Queues services the 271 flags as needing authorization, with the documents the plan wants."),
+    ("Coding & Billing Agent", "Step 3 · clinic", "Reads the visit note or ambient transcript, picks ICD-10 and CPT codes from the master tables and builds the claim with an 837P preview."),
+]
 
 
 class Master:
-    """Index over the master tables."""
-
     def __init__(self, tables: dict) -> None:
         self.t = tables
         self.plans = {p["plan_id"]: p for p in tables["plans"]}
         self.plan_by_payer = {p["payer_id"]: p for p in tables["plans"]}
         self.members = {m["member_id"]: m for m in tables["members"]}
+        self.patients = {p["patient_id"]: p for p in tables["patients"]}
         self.benefits = {(b["plan_id"], b["cpt"]): b for b in tables["benefits"]}
         self.cpt = {c["cpt"]: c for c in tables["cpt_codes"]}
         self.icd = {c["code"]: c for c in tables["icd10_codes"]}
@@ -48,92 +53,234 @@ class Master:
             self.docs.setdefault(d["cpt"], []).append(d["document"])
 
 
-# ---------------------------------------------------------------- payer side
+def in_window(appt_date: str, today: date) -> bool:
+    return today <= date.fromisoformat(appt_date) <= today + timedelta(days=WINDOW_DAYS)
 
 
-class HealthPlanAgent:
-    def __init__(self, m: Master) -> None:
-        self.m = m
-
-    def respond(self, x270: str) -> str:
-        req = x12.parse_270(x270)
-        plan = self.m.plan_by_payer.get(req.get("payer_id", ""))
-        member = self.m.members.get(req.get("member_id", ""))
-        if not plan or not member or member["plan_id"] != plan["plan_id"]:
-            return x12.build_271(req, None, plan, None, False)
-        cpts = [c for c, row in self.m.cpt.items() if row["service_type"] == req["service_type"]]
-        benefit = next((self.m.benefits[(plan["plan_id"], c)] for c in cpts if (plan["plan_id"], c) in self.m.benefits), None)
-        if req["service_type"] == "98":  # office visits: answer for the E/M code family
-            benefit = self.m.benefits.get((plan["plan_id"], "99213"), benefit)
-        active = member["coverage_start"] <= req["service_date"] <= member["coverage_end"]
-        return x12.build_271(req, member, plan, benefit, active)
-
-
-# ---------------------------------------------------------------- clinic side
-
-
-class EligibilityAgent:
-    def __init__(self, m: Master, plan_agent: HealthPlanAgent) -> None:
-        self.m, self.plan_agent, self.control = m, plan_agent, 0
-
-    def verify(self, member_id: str, first: str, last: str, payer_id: str, cpt: str, service_date: str) -> dict:
-        self.control += 1
-        plan = self.m.plan_by_payer[payer_id]
-        stc = self.m.cpt[cpt]["service_type"]
-        trace = f"VR{date.today().strftime('%m%d')}{self.control:04d}"
-        x270 = x12.build_270(member_id, first, last, plan["payer"], payer_id, stc, service_date, trace, self.control)
-        x271 = self.plan_agent.respond(x270)
-        return {"x270": x270, "x271": x271, "service_type": stc, "plan": plan, "parsed": x12.parse_271(x271, stc)}
+# ---------------------------------------------------------------- Step 1: scheduling
 
 
 class SchedulingAgent:
     def __init__(self, m: Master) -> None:
         self.m = m
 
-    def book(self, cpt: str, elig: dict, preferred: str, booked: set, today: date) -> dict:
-        p, plan = elig["parsed"], elig["plan"]
-        if not p["found"]:
-            return {"booked": False, "reason": "The health plan could not find this member (271 AAA*75). Ask for the current insurance card; nothing booked."}
-        if not p["active"]:
-            return {"booked": False, "reason": f"Coverage is not active (271 EB*6, ended {p['coverage_end']}). Ask about new insurance or self-pay; nothing booked."}
-        if p["covered"] is False:
-            return {"booked": False, "reason": f"{self.m.cpt[cpt]['description']} is not covered by {plan['plan_name']} (271 EB*I). Offer self-pay or another service; nothing booked."}
-        specialty = self.m.cpt[cpt]["specialty"]
-        doctors = [d for d in self.m.t["doctors"] if d["specialty"] == specialty and plan["plan_id"] in d["networks"].split("|")]
+    def book(self, cpt: str, payer_id: str, preferred: str, booked: set, today: date) -> dict:
+        plan = self.m.plan_by_payer.get(payer_id)
+        spec = self.m.cpt[cpt]["specialty"]
+        doctors = [d for d in self.m.t["doctors"] if d["specialty"] == spec and (not plan or plan["plan_id"] in d["networks"].split("|"))]
         if not doctors:
-            return {"booked": False, "reason": f"No in-network {specialty} doctor for {plan['plan_name']}."}
-        earliest = max(date.fromisoformat(preferred), today)
-        note = ""
-        if p["auth_required"]:
-            pa_ready = today + timedelta(days=int(plan["pa_turnaround_days"]))
-            if pa_ready > earliest:
-                earliest, note = pa_ready, f" Booked after the plan's {plan['pa_turnaround_days']}-day prior-auth decision time."
+            return {"booked": False, "reason": f"No in-network {spec} doctor for this plan."}
+        start = max(date.fromisoformat(preferred), today)
         for offset in range(60):
-            day = earliest + timedelta(days=offset)
+            day = start + timedelta(days=offset)
             for slot in SLOTS:
                 for d in doctors:
                     if WEEKDAYS[day.weekday()] in d["days"].split("|") and (d["doctor_id"], day.isoformat(), slot) not in booked:
-                        status = "Booked, pending prior authorization" if p["auth_required"] else "Booked"
-                        return {"booked": True, "reason": f"In-network {specialty} slot found.{note}",
-                                "appointment": {"doctor_id": d["doctor_id"], "doctor": d["name"], "npi": d["npi"],
-                                                "specialty": specialty, "date": day.isoformat(), "time": slot, "status": status}}
+                        return {"booked": True, "doctor_id": d["doctor_id"], "doctor": d["name"], "npi": d["npi"],
+                                "specialty": spec, "date": day.isoformat(), "time": slot}
         return {"booked": False, "reason": "No free slot in the next 60 days."}
+
+
+def new_appointment(appt_id: str, req: dict, slot: dict, m: Master) -> dict:
+    return {"appt_id": appt_id, "patient_id": req["patient_id"], "first": req["first"].upper(), "last": req["last"].upper(),
+            "dob": req["dob"], "member_id": req["member_id"], "payer_id": req["payer_id"], "cpt": req["cpt"],
+            "service": m.cpt[req["cpt"]]["description"], "doctor_id": slot["doctor_id"], "doctor": slot["doctor"], "npi": slot["npi"],
+            "specialty": slot["specialty"], "date": slot["date"], "time": slot["time"], "status": "Scheduled",
+            "elig": None, "elig_status": "Not checked", "bucket": "", "trace": "", "checked_via": "", "encounter": False}
+
+
+def generate_week(m: Master, today: date, extra: int = 50, rng_seed: int = 11) -> list[dict]:
+    """The help desk's bookings: the named demo cases plus random visits over the next 10 days, some with typos."""
+    rng, booked, out = random.Random(rng_seed), set(), []
+    sched = SchedulingAgent(m)
+    typed = {"P-007": {"last": "NIAR"}, "P-008": {"dob": "1975-12-30"}, "P-009": {"member_id": "M009"}}  # help desk typos
+    named = [("P-001", "99213", 1), ("P-002", "73721", 2), ("P-005", "99214", 1), ("P-003", "99213", 3), ("P-004", "97110", 2),
+             ("P-007", "99213", 1), ("P-008", "71046", 4), ("P-009", "99213", 2), ("P-010", "99213", 5), ("P-006", "99213", 9)]
+    named = [n for n in named if n[0] in m.patients]
+    extra_patients = [p for p in m.t["patients"] if p["patient_id"] >= "P-100"]
+    wanted = named + [(rng.choice(extra_patients)["patient_id"], rng.choice(["99213", "99213", "99213", "71046", "99214", "97110"]),
+                       rng.randint(0, 10)) for _ in range(extra if extra_patients else 0)]
+    for i, (pid, cpt, offset) in enumerate(wanted):
+        p = m.patients[pid]
+        req = {"patient_id": pid, "first": p["first_name"], "last": p["last_name"], "dob": p["dob"], "member_id": p["member_id"],
+               "payer_id": p["payer_id"], "cpt": cpt}
+        req.update(typed.get(pid, {}))
+        if pid >= "P-100":
+            r = rng.random()
+            if r < 0.06:  # swapped letters in the last name
+                n = req["last"]
+                k = rng.randint(0, max(len(n) - 2, 0))
+                req["last"] = n[:k] + n[k + 1:k + 2] + n[k:k + 1] + n[k + 2:]
+            elif r < 0.10:  # wrong day of birth
+                req["dob"] = req["dob"][:8] + f"{(int(req['dob'][8:]) % 28) + 1:02d}"
+            elif r < 0.13:  # member ID typed without the dash
+                req["member_id"] = req["member_id"].replace("-", "")
+        slot = sched.book(cpt, req["payer_id"], (today + timedelta(days=offset)).isoformat(), booked, today)
+        if slot["booked"]:
+            booked.add((slot["doctor_id"], slot["date"], slot["time"]))
+            out.append(new_appointment(f"A-{1001 + i}", req, slot, m))
+    return out
+
+
+# ---------------------------------------------------------------- Step 2: eligibility
+
+
+class HealthPlanAgent:
+    """Payer side: checks each subscriber in a 270 against the plan's roster."""
+
+    def __init__(self, m: Master, today: date) -> None:
+        self.m, self.today = m, today
+
+    def decide(self, req: dict, payer_id: str) -> list[str]:
+        sd = date.fromisoformat(req["service_date"])
+        if not (self.today - timedelta(days=1) <= sd <= self.today + timedelta(days=WINDOW_DAYS)):
+            return x12.subscriber_271(req, reject="62")
+        if not re.fullmatch(r"M-\d{3,}", req.get("member_id", "")):
+            return x12.subscriber_271(req, reject="72")
+        mem = self.m.members.get(req["member_id"])
+        plan = self.m.plans.get(mem["plan_id"]) if mem else None
+        if not mem or plan["payer_id"] != payer_id:
+            return x12.subscriber_271(req, reject="75")
+        if (req["first"].upper(), req["last"].upper()) != (mem["first_name"].upper(), mem["last_name"].upper()):
+            return x12.subscriber_271(req, reject="73")
+        if req.get("dob") != mem["dob"]:
+            return x12.subscriber_271(req, reject="71")
+        cpts = [c for c, row in self.m.cpt.items() if row["service_type"] == req["service_type"]]
+        code = "99213" if req["service_type"] == "98" else (cpts[0] if cpts else "")
+        active = mem["coverage_start"] <= req["service_date"] <= mem["coverage_end"]
+        return x12.subscriber_271(req, member=mem, plan=plan, benefit=self.m.benefits.get((plan["plan_id"], code)), active=active)
+
+    def respond(self, x270: str, control: int = 1) -> str:
+        req = x12.parse_270(x270)
+        payer = self.m.plan_by_payer[req["payer_id"]]
+        blocks = [self.decide(s, req["payer_id"]) for s in req["subscribers"]]
+        return x12.build_271(blocks, payer["payer"], req["payer_id"], "R" + str(control), control)
+
+
+def status_of(r: dict) -> tuple[str, str]:
+    """(label, bucket) for a parsed 271 result."""
+    if r["rejected"]:
+        return f"Rejected: {r['reject_reason']} (AAA {r['reject_code']})", "rejected"
+    if not r["active"]:
+        return f"Inactive: coverage ended {r['coverage_end']}", "inactive"
+    if r["covered"] is False:
+        return "Active, service not covered", "not_covered"
+    if r["auth_required"]:
+        return "Active, prior auth required", "active"
+    return "Active", "active"
+
+
+class EligibilityAgent:
+    def __init__(self, m: Master, payer_agent: HealthPlanAgent) -> None:
+        self.m, self.payer, self.control = m, payer_agent, 0
+
+    def _request(self, a: dict) -> dict:
+        return {"trace": a["trace"], "member_id": a["member_id"], "first": a["first"], "last": a["last"], "dob": a["dob"],
+                "service_date": a["date"], "service_type": self.m.cpt[a["cpt"]]["service_type"]}
+
+    def _send(self, appts: list[dict], payer_id: str, via: str) -> dict:
+        self.control += 1
+        payer = self.m.plan_by_payer[payer_id]
+        for i, a in enumerate(appts, 1):
+            a["trace"] = f"T{self.control:04d}{i:05d}"
+        ref = f"B{date.today().strftime('%m%d')}{self.control:03d}"
+        x270 = x12.build_270([self._request(a) for a in appts], payer["payer"], payer_id, ref, self.control)
+        x271 = self.payer.respond(x270, self.control)
+        results = x12.parse_271(x271)
+        for a in appts:
+            r = results.get(a["trace"])
+            a["elig"], a["checked_via"] = r, via
+            a["elig_status"], a["bucket"] = status_of(r)
+        counts = {b: sum(a["bucket"] == b for a in appts) for b in ("active", "rejected", "inactive", "not_covered")}
+        return {"ref": ref, "payer": payer["payer"], "payer_id": payer_id, "x270": x270, "x271": x271, "sent": len(appts),
+                "via": via, "appt_ids": [a["appt_id"] for a in appts], **counts}
+
+    def run_batch(self, appts: list[dict], today: date) -> list[dict]:
+        """One 270 file per payer for every unchecked visit in the next 7 days."""
+        due = [a for a in appts if a["elig"] is None and a["status"] == "Scheduled" and in_window(a["date"], today)]
+        batches = []
+        for payer_id in sorted({a["payer_id"] for a in due}):
+            if payer_id in self.m.plan_by_payer:
+                batches.append(self._send([a for a in due if a["payer_id"] == payer_id], payer_id, "Batch 270"))
+        return batches
+
+    def check_one(self, appt: dict) -> dict:
+        """Real-time 270 for one visit: urgent or same-day visits, and resubmissions after a fix."""
+        return self._send([appt], appt["payer_id"], "Real-time 270")
+
+
+class TriageAgent:
+    """Reads a rejected, inactive or not-covered 271 and decides who works it."""
+
+    def __init__(self, m: Master) -> None:
+        self.m = m
+
+    def triage(self, a: dict) -> dict:
+        r, reg = a["elig"], self.m.patients.get(a["patient_id"], {})
+        phone = reg.get("phone", "")
+        item = {"appt_id": a["appt_id"], "patient": f"{a['first'].title()} {a['last'].title()}", "phone": phone,
+                "visit": f"{a['date']} {a['time']}", "reason": a["elig_status"], "fix": {}, "status": "Open", "outcome": ""}
+        code = r.get("reject_code", "")
+        if code == "73":
+            typed, card = f"{a['first']} {a['last']}", f"{reg.get('first_name', '')} {reg.get('last_name', '')}"
+            if reg and typed != card:
+                sim = difflib.SequenceMatcher(None, typed, card).ratio()
+                item.update(route=ROUTE_FIX, fix={"first": reg["first_name"], "last": reg["last_name"]},
+                            finding=f"Name on the appointment '{typed}' differs from the registration record '{card}' ({sim:.0%} similar, likely a typo).",
+                            action=f"Correct the name to '{card}' and resend a real-time 270.")
+            else:
+                item.update(route=ROUTE_DESK, finding="The name matches the registration record but not the payer's.",
+                            action=f"Call {phone}: confirm the exact name on the insurance card (married name, suffix).")
+        elif code == "71":
+            if reg and a["dob"] != reg.get("dob"):
+                item.update(route=ROUTE_FIX, fix={"dob": reg["dob"]},
+                            finding=f"Birth date on the appointment {a['dob']} differs from the registration record {reg['dob']}.",
+                            action=f"Correct the birth date to {reg['dob']} and resend a real-time 270.")
+            else:
+                item.update(route=ROUTE_DESK, finding="The birth date matches registration but not the payer's records.",
+                            action=f"Call {phone}: confirm the birth date and the subscriber on the card.")
+        elif code == "72":
+            if reg and re.fullmatch(r"M-\d{3,}", reg.get("member_id", "")) and reg["member_id"] != a["member_id"]:
+                item.update(route=ROUTE_FIX, fix={"member_id": reg["member_id"]},
+                            finding=f"Member ID '{a['member_id']}' is not in the payer's format; the registration record has '{reg['member_id']}'.",
+                            action=f"Correct the member ID to {reg['member_id']} and resend a real-time 270.")
+            else:
+                item.update(route=ROUTE_DESK, finding="The member ID is not valid and registration has no better one.",
+                            action=f"Call {phone}: ask the patient to read the member ID from the front of the card.")
+        elif code == "75":
+            item.update(route=ROUTE_PORTAL, finding=f"The payer has no record of member ID {a['member_id']}. The patient may have changed plans or employers.",
+                        action="Look the patient up on the payer portal by name and birth date. If not found, send to the front desk for the new card.")
+        elif code == "62":
+            item.update(route=ROUTE_DESK, finding="The visit date is outside the payer's 7-day inquiry window.",
+                        action="No call needed: the nightly batch will check it once the visit is within 7 days.")
+        elif a["bucket"] == "inactive":
+            item.update(route=ROUTE_DESK, finding=f"Coverage ended {r['coverage_end']}.",
+                        action=f"Call {phone} before the visit: ask for new insurance, or offer self-pay or rescheduling.")
+        else:
+            plan = self.m.plan_by_payer.get(a["payer_id"], {})
+            b = self.m.benefits.get((plan.get("plan_id"), a["cpt"]), {})
+            item.update(route=ROUTE_DESK, finding=f"{a['service']} is not covered by {r['plan_name']}.",
+                        action=f"Call {phone}: self-pay estimate ${float(b.get('allowed_amount') or 0):,.2f} at the clinic rate, or offer another service.")
+        return item
 
 
 class PriorAuthAgent:
     def __init__(self, m: Master) -> None:
         self.m = m
 
-    def request(self, appt: dict, elig: dict, today: date) -> dict | None:
-        if not elig["parsed"]["auth_required"]:
+    def request(self, a: dict, today: date) -> dict | None:
+        if not a["elig"] or not a["elig"]["auth_required"]:
             return None
-        return {"appt_id": appt["appt_id"], "member_id": appt["member_id"], "patient": appt["patient"], "cpt": appt["cpt"],
-                "service": self.m.cpt[appt["cpt"]]["description"], "payer": elig["plan"]["payer"], "visit_date": appt["date"],
-                "documents": self.m.docs.get(appt["cpt"], []), "send_by": today.isoformat(), "status": "Pending approval",
-                "auth_number": ""}
+        plan = self.m.plan_by_payer[a["payer_id"]]
+        decision = today + timedelta(days=int(plan["pa_turnaround_days"]))
+        late = decision > date.fromisoformat(a["date"])
+        return {"appt_id": a["appt_id"], "patient": f"{a['first'].title()} {a['last'].title()}", "cpt": a["cpt"], "service": a["service"],
+                "payer": plan["payer"], "visit_date": a["date"], "decision_by": decision.isoformat(), "documents": self.m.docs.get(a["cpt"], []),
+                "warning": "The plan's decision may come after the visit date: consider rescheduling." if late else "",
+                "status": "Pending approval", "auth_number": ""}
 
 
-# ---------------------------------------------------------------- coding and billing
+# ---------------------------------------------------------------- Step 3: coding and billing
 
 
 def _sentence(note: str, word: str) -> str:
@@ -152,7 +299,6 @@ def code_with_rules(note: str, cpt: str, m: Master) -> dict:
             first = min(hits, key=low.index)
             dx.append({"code": code, "evidence": _sentence(note, first), "_at": low.index(first)})
     replaced = {r for d in dx for r in m.icd[d["code"]]["replaces"].split("|") if r}
-    # principal diagnosis first: the condition the note documents first
     dx = [{"code": d["code"], "evidence": d["evidence"]} for d in sorted(dx, key=lambda d: d["_at"]) if d["code"] not in replaced]
     px = [{"cpt": cpt, "units": 1, "evidence": "Scheduled service"}]
     for code, row in m.cpt.items():
@@ -168,7 +314,8 @@ def code_with_claude(note: str, cpt: str, m: Master, client=None) -> dict:
     client = client or anthropic.Anthropic()
     icd_list = "\n".join(f"{c}: {r['description']}" for c, r in m.icd.items())
     cpt_list = "\n".join(f"{c}: {r['description']}" for c, r in m.cpt.items())
-    prompt = (f"Visit note:\n{note}\n\nScheduled service CPT: {cpt}\n\nAllowed ICD-10 codes:\n{icd_list}\n\nAllowed CPT codes:\n{cpt_list}\n\n"
+    prompt = (f"Visit note or transcript:\n{note}\n\nScheduled service CPT: {cpt}\n\nAllowed ICD-10 codes:\n{icd_list}\n\n"
+              f"Allowed CPT codes:\n{cpt_list}\n\n"
               'Return JSON only: {"diagnoses":[{"code":"...","evidence":"exact sentence from the note"}],'
               '"procedures":[{"cpt":"...","units":1,"evidence":"exact sentence from the note"}]}. '
               "List the principal diagnosis first. Do not code a symptom when a related definitive diagnosis is documented.")
@@ -185,7 +332,10 @@ def code_with_claude(note: str, cpt: str, m: Master, client=None) -> dict:
     raw = json.loads(found.group(0)) if found else {}
     warnings, dx, px = [], [], []
     for d in raw.get("diagnoses", []):
-        (dx if d.get("code") in m.icd else warnings).append(d if d.get("code") in m.icd else f"Dropped unknown ICD-10 code {d.get('code')}")
+        if d.get("code") in m.icd:
+            dx.append({"code": d["code"], "evidence": d.get("evidence", "")})
+        else:
+            warnings.append(f"Dropped unknown ICD-10 code {d.get('code')}")
     for p in raw.get("procedures", []):
         if p.get("cpt") in m.cpt:
             px.append({"cpt": p["cpt"], "units": int(p.get("units") or 1), "evidence": p.get("evidence", "")})
@@ -207,9 +357,9 @@ def code_note(note: str, cpt: str, m: Master, use_claude: bool, client=None) -> 
     return code_with_rules(note, cpt, m)
 
 
-def build_claim(appt: dict, coding: dict, elig: dict, m: Master, claim_no: int) -> dict:
-    plan, p = elig["plan"], elig["parsed"]
-    remaining = float(p["deductible_remaining"] or 0)
+def build_claim(a: dict, coding: dict, m: Master, claim_no: int) -> dict:
+    plan, r = m.plan_by_payer[a["payer_id"]], a["elig"]
+    remaining = float(r["deductible_remaining"] or 0)
     coins = float(plan["coinsurance_pct"]) / 100
     lines, notes = [], []
     for proc in coding["procedures"]:
@@ -227,26 +377,24 @@ def build_claim(appt: dict, coding: dict, elig: dict, m: Master, claim_no: int) 
         lines.append({"cpt": proc["cpt"], "description": m.cpt[proc["cpt"]]["description"], "units": proc["units"],
                       "charge": allowed, "patient": round(patient, 2), "plan_pays": round(allowed - patient, 2),
                       "needs_auth": bool(b and b["pa_required"])})
-    claim = {"claim_id": f"CLM{claim_no:05d}", "appt_id": appt["appt_id"], "member_id": appt["member_id"],
-             "first": appt["first"], "last": appt["last"], "payer": plan["payer"], "payer_id": plan["payer_id"],
-             "service_date": appt["date"], "doctor_npi": appt["npi"],
-             "doctor_first": appt["doctor"].replace("Dr. ", "").split()[0].upper(),
-             "doctor_last": appt["doctor"].split()[-1].upper(),
+    claim = {"claim_id": f"CLM{claim_no:05d}", "appt_id": a["appt_id"], "member_id": a["member_id"], "first": a["first"],
+             "last": a["last"], "payer": plan["payer"], "payer_id": plan["payer_id"], "service_date": a["date"],
+             "doctor_npi": a["npi"], "doctor_first": a["doctor"].replace("Dr. ", "").split()[0].upper(),
+             "doctor_last": a["doctor"].split()[-1].upper(),
              "diagnoses": [{"code": d["code"], "description": m.icd[d["code"]]["description"]} for d in coding["diagnoses"]],
              "lines": lines, "total_charge": round(sum(x["charge"] for x in lines), 2),
-             "patient_total": round(sum(x["patient"] for x in lines), 2), "notes": notes, "status": "Pending review"}
+             "patient_total": round(sum(x["patient"] for x in lines), 2), "notes": notes, "status": "Pending review", "auth_number": ""}
     if not claim["diagnoses"]:
-        claim["notes"].append("No diagnosis found in the note: a coder must add one before submitting.")
+        notes.append("No diagnosis found in the note: a coder must add one before submitting.")
     return claim
 
 
 def claim_hold(claim: dict, auth_queue: list[dict]) -> str:
-    """Why a claim can't go out yet, or '' if it can."""
     if not claim["diagnoses"]:
         return "No diagnosis code."
     for line in claim["lines"]:
         if line["needs_auth"]:
-            item = next((a for a in auth_queue if a["appt_id"] == claim["appt_id"]), None)
+            item = next((x for x in auth_queue if x["appt_id"] == claim["appt_id"]), None)
             if not item or item["status"] != "Approved":
                 return f"{line['cpt']} needs prior authorization, which is not approved yet."
     return ""
@@ -254,3 +402,25 @@ def claim_hold(claim: dict, auth_queue: list[dict]) -> str:
 
 def has_key() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def simulate_bulk(m: Master, n: int, today: date, rng_seed: int = 3) -> list[dict]:
+    """n visits over the next 7 days for a large-volume batch test (no slot booking), with the same typo rates."""
+    rng, out = random.Random(rng_seed), []
+    pats = [p for p in m.t["patients"] if p["payer_id"] in m.plan_by_payer]
+    doc = m.t["doctors"][0]
+    for i in range(n):
+        p = rng.choice(pats)
+        req = {"patient_id": p["patient_id"], "first": p["first_name"], "last": p["last_name"], "dob": p["dob"],
+               "member_id": p["member_id"], "payer_id": p["payer_id"], "cpt": rng.choice(["99213", "99213", "71046", "99214", "97110", "73721"])}
+        r = rng.random()
+        if r < 0.03:
+            req["last"] = req["last"][::-1].title().upper()
+        elif r < 0.05:
+            req["dob"] = req["dob"][:8] + f"{(int(req['dob'][8:]) % 28) + 1:02d}"
+        elif r < 0.06:
+            req["member_id"] = req["member_id"].replace("-", "")
+        slot = {"doctor_id": doc["doctor_id"], "doctor": doc["name"], "npi": doc["npi"], "specialty": doc["specialty"],
+                "date": (today + timedelta(days=rng.randint(0, WINDOW_DAYS))).isoformat(), "time": "09:00"}
+        out.append(new_appointment(f"B-{i + 1:06d}", req, slot, m))
+    return out

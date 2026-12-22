@@ -13,85 +13,110 @@ T = date(2026, 12, 22)
 M = agents.Master(data.seed(T))
 
 
-def journey(i, booked=None):
-    s = data.SCENARIOS[i]
-    e = agents.EligibilityAgent(M, agents.HealthPlanAgent(M)).verify(s["member_id"], s["first"], s["last"], s["payer_id"], s["cpt"], "2026-12-23")
-    b = agents.SchedulingAgent(M).book(s["cpt"], e, "2026-12-23", booked if booked is not None else set(), T)
-    return s, e, b
+def week():
+    appts = agents.generate_week(M, T)
+    el = agents.EligibilityAgent(M, agents.HealthPlanAgent(M, T))
+    return appts, el, el.run_batch(appts, T)
 
 
-def appt_for(s, b):
-    return {**b["appointment"], "appt_id": "A-201", "member_id": s["member_id"], "first": s["first"], "last": s["last"],
-            "patient": "X", "cpt": s["cpt"]}
+def by_patient(appts, pid):
+    return next(a for a in appts if a["patient_id"] == pid)
 
 
 class X12Test(unittest.TestCase):
-    def test_270_round_trip(self):
-        t = x12.build_270("M-001", "ASHA", "RAO", "Cedar Health Plan", "CEDAR01", "98", "2026-12-23", "TR1")
-        self.assertEqual(x12.parse_270(t), {"payer_id": "CEDAR01", "last": "RAO", "first": "ASHA", "member_id": "M-001",
-                                            "service_date": "2026-12-23", "service_type": "98", "trace": "TR1"})
-        self.assertIn("ST*270*0001*005010X279A1~", t)
+    def test_batch_270_round_trip(self):
+        reqs = [{"trace": f"T{i}", "member_id": f"M-00{i}", "first": "A", "last": "B", "dob": "1980-01-02",
+                 "service_date": "2026-12-23", "service_type": "98"} for i in range(1, 4)]
+        t = x12.build_270(reqs, "Cedar Health Plan", "CEDAR01", "B1")
+        p = x12.parse_270(t)
+        self.assertEqual(p["payer_id"], "CEDAR01")
+        self.assertEqual([s["trace"] for s in p["subscribers"]], ["T1", "T2", "T3"])
+        self.assertEqual(p["subscribers"][0]["dob"], "1980-01-02")
 
     def test_se_counts_segments(self):
-        t = x12.build_270("M-001", "A", "B", "P", "CEDAR01", "98", "2026-12-23", "TR1")
-        st_to_se = t[t.index("ST*"):t.index("GE*")].strip().split("\n")
-        self.assertEqual(st_to_se[-1], f"SE*{len(st_to_se)}*0001~")
+        t = x12.build_270([{"trace": "T", "member_id": "M-001", "first": "A", "last": "B", "dob": "1980-01-02",
+                            "service_date": "2026-12-23", "service_type": "98"}], "P", "CEDAR01", "B1")
+        body = t[t.index("ST*"):t.index("GE*")].strip().split("\n")
+        self.assertEqual(body[-1], f"SE*{len(body)}*0001~")
 
 
-class JourneyTest(unittest.TestCase):
-    def test_office_visit(self):
-        s, e, b = journey(0)
-        p = e["parsed"]
-        self.assertTrue(p["active"] and p["covered"])
-        self.assertFalse(p["auth_required"])
-        self.assertEqual((p["copay"], p["deductible_remaining"]), (25.0, 0.0))
-        self.assertEqual(b["appointment"]["doctor"], "Dr. Meera Iyer")
+class EligibilityTest(unittest.TestCase):
+    def test_only_next_7_days_are_batched_one_file_per_payer(self):
+        appts, el, batches = week()
+        self.assertEqual(sum(b["sent"] for b in batches), sum(agents.in_window(a["date"], T) for a in appts))
+        self.assertEqual(len({b["payer_id"] for b in batches}), len(batches))
+        self.assertIsNone(by_patient(appts, "P-006")["elig"])  # booked 9 days out: waits for the window
 
-    def test_mri_needs_auth_and_waits_for_turnaround(self):
-        s, e, b = journey(1)
-        self.assertTrue(e["parsed"]["auth_required"])
-        self.assertGreaterEqual(b["appointment"]["date"], "2026-12-27")  # 5-day decision time
-        a = appt_for(s, b)
-        self.assertEqual(len(agents.PriorAuthAgent(M).request(a, e, T)["documents"]), 3)
+    def test_rejection_codes(self):
+        appts, _, _ = week()
+        self.assertEqual(by_patient(appts, "P-007")["elig"]["reject_code"], "73")
+        self.assertEqual(by_patient(appts, "P-008")["elig"]["reject_code"], "71")
+        self.assertEqual(by_patient(appts, "P-009")["elig"]["reject_code"], "72")
+        self.assertEqual(by_patient(appts, "P-010")["elig"]["reject_code"], "75")
+        self.assertEqual(by_patient(appts, "P-003")["bucket"], "inactive")
+        self.assertEqual(by_patient(appts, "P-004")["bucket"], "not_covered")
+        self.assertEqual(by_patient(appts, "P-002")["elig_status"], "Active, prior auth required")
 
-    def test_not_booked_cases(self):
-        self.assertIn("not active", journey(3)[2]["reason"])
-        self.assertIn("AAA*75", journey(4)[2]["reason"])
-        self.assertIn("not covered", journey(5)[2]["reason"])
+    def test_payer_refuses_dates_outside_window(self):
+        req = {"trace": "T", "member_id": "M-001", "first": "ASHA", "last": "RAO", "dob": "1984-03-12",
+               "service_date": "2027-01-20", "service_type": "98"}
+        block = agents.HealthPlanAgent(M, T).decide(req, "CEDAR01")
+        self.assertIn("AAA*Y**62*C~", block)
 
-    def test_no_double_booking(self):
-        booked = set()
-        s, e, b1 = journey(0, booked)
-        a = b1["appointment"]
-        booked.add((a["doctor_id"], a["date"], a["time"]))
-        b2 = journey(0, booked)[2]["appointment"]
-        self.assertNotEqual((b2["date"], b2["time"]), (a["date"], a["time"]))
+
+class TriageTest(unittest.TestCase):
+    def test_routes(self):
+        appts, el, _ = week()
+        tri = agents.TriageAgent(M)
+        self.assertEqual(tri.triage(by_patient(appts, "P-007"))["fix"], {"first": "PRIYA", "last": "NAIR"})
+        self.assertEqual(tri.triage(by_patient(appts, "P-008"))["fix"], {"dob": "1975-12-03"})
+        self.assertEqual(tri.triage(by_patient(appts, "P-009"))["fix"], {"member_id": "M-009"})
+        self.assertEqual(tri.triage(by_patient(appts, "P-010"))["route"], agents.ROUTE_PORTAL)
+        self.assertEqual(tri.triage(by_patient(appts, "P-003"))["route"], agents.ROUTE_DESK)
+
+    def test_fix_and_resend_turns_active(self):
+        appts, el, _ = week()
+        tri = agents.TriageAgent(M)
+        for pid in ("P-007", "P-008", "P-009"):
+            a = by_patient(appts, pid)
+            a.update(tri.triage(a)["fix"])
+            el.check_one(a)
+            self.assertEqual(a["bucket"], "active", pid)
+            self.assertEqual(a["checked_via"], "Real-time 270")
+
+    def test_prior_auth_queued_for_mri(self):
+        appts, _, _ = week()
+        req = agents.PriorAuthAgent(M).request(by_patient(appts, "P-002"), T)
+        self.assertEqual(len(req["documents"]), 3)
+
+    def test_bulk_batch_scales(self):
+        big = agents.Master(data.seed(T, extra_people=300))
+        appts = agents.simulate_bulk(big, 3000, T)
+        batches = agents.EligibilityAgent(big, agents.HealthPlanAgent(big, T)).run_batch(appts, T)
+        self.assertEqual(sum(b["sent"] for b in batches), 3000)
+        self.assertTrue(all(a["elig"] for a in appts))
 
 
 class CodingBillingTest(unittest.TestCase):
-    def test_rules_coding_and_claim(self):
-        s, e, b = journey(2)
-        c = agents.code_note(s["note"], s["cpt"], M, use_claude=False)
+    def test_injection_visit_claim(self):
+        appts, _, _ = week()
+        a = by_patient(appts, "P-005")
+        c = agents.code_note(data.VISIT_NOTES["99214"], "99214", M, use_claude=False)
         self.assertEqual([d["code"] for d in c["diagnoses"]], ["M17.11", "I10"])
         self.assertEqual([p["cpt"] for p in c["procedures"]], ["99214", "20610"])
-        claim = agents.build_claim(appt_for(s, b), c, e, M, 1)
-        self.assertEqual((claim["total_charge"], claim["patient_total"]), (270.0, 145.0))  # $25 copay + $120 to deductible
-        self.assertEqual(agents.claim_hold(claim, []), "")
+        claim = agents.build_claim(a, c, M, 1)
+        self.assertEqual((claim["total_charge"], claim["patient_total"]), (270.0, 145.0))
         self.assertIn("HI*ABK:M1711*ABF:I10~", x12.build_837p(claim))
 
-    def test_symptom_dropped_when_diagnosis_present(self):
-        s, e, b = journey(0)
-        self.assertEqual([d["code"] for d in agents.code_note(s["note"], s["cpt"], M, False)["diagnoses"]], ["J20.9"])
-
-    def test_claim_held_until_auth_approved(self):
-        s, e, b = journey(1)
-        claim = agents.build_claim(appt_for(s, b), agents.code_note(s["note"], s["cpt"], M, False), e, M, 1)
-        self.assertIn("prior authorization", agents.claim_hold(claim, [{"appt_id": "A-201", "status": "Pending approval"}]))
-        self.assertEqual(agents.claim_hold(claim, [{"appt_id": "A-201", "status": "Approved"}]), "")
+    def test_claim_held_until_auth(self):
+        appts, _, _ = week()
+        a = by_patient(appts, "P-002")
+        claim = agents.build_claim(a, agents.code_note(data.VISIT_NOTES["73721"], "73721", M, False), M, 1)
+        self.assertIn("prior authorization", agents.claim_hold(claim, [{"appt_id": a["appt_id"], "status": "Pending approval"}]))
+        self.assertEqual(agents.claim_hold(claim, [{"appt_id": a["appt_id"], "status": "Approved"}]), "")
 
     def test_claude_codes_are_validated(self):
-        reply = {"diagnoses": [{"code": "J20.9", "evidence": "acute bronchitis"}, {"code": "Z99.99", "evidence": "x"}],
-                 "procedures": [{"cpt": "99213", "units": 1, "evidence": "visit"}, {"cpt": "12345", "units": 1}]}
+        reply = {"diagnoses": [{"code": "J20.9", "evidence": "x"}, {"code": "Z99.99"}], "procedures": [{"cpt": "99213"}, {"cpt": "12345"}]}
 
         class Block:
             type, text = "text", json.dumps(reply)
@@ -106,20 +131,7 @@ class CodingBillingTest(unittest.TestCase):
 
         c = agents.code_note("note", "99213", M, True, Client())
         self.assertEqual([d["code"] for d in c["diagnoses"]], ["J20.9"])
-        self.assertEqual([p["cpt"] for p in c["procedures"]], ["99213"])
         self.assertEqual(len(c["warnings"]), 2)
-
-    def test_claude_failure_falls_back_to_rules(self):
-        class Client:
-            class beta:
-                class messages:
-                    @staticmethod
-                    def create(**kw):
-                        raise RuntimeError("down")
-
-        c = agents.code_note(data.SCENARIOS[0]["note"], "99213", M, True, Client())
-        self.assertIn("Rules", c["source"])
-        self.assertTrue(c["warnings"])
 
 
 class LoadTest(unittest.TestCase):

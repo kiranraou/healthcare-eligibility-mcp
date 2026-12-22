@@ -1,37 +1,87 @@
-"""Master data for the Visit Ready agents demo. All synthetic: no real patients, members, payers or doctors.
+"""Master data for Visit Ready. All synthetic: no real patients, members, payers or doctors.
 
-Seven Delta tables in Databricks (created by the setup notebook), read by the app through a SQL warehouse.
-If they can't be reached, the app uses the same rows built in here, so the demo always runs.
-Coverage dates are relative to "today" so the demo never goes stale.
+Eight Delta tables in Databricks (created by the setup notebook), read by the app through a SQL warehouse.
+If they can't be reached, the app builds the same rows in memory, so the demo always runs.
+
+Two views of a person, as in real life:
+  members   the health plan's roster (what the payer checks a 270 against)
+  patients  the clinic's registration record (name, birth date and member ID from the insurance card)
+Appointments are typed by the help desk, so they can carry typos that the payer rejects.
+Dates are relative to today so the demo never goes stale.
 """
 
 from __future__ import annotations
 
 import os
+import random
 from datetime import date, timedelta
 
-TABLES = ["plans", "members", "benefits", "doctors", "cpt_codes", "icd10_codes", "pa_documents"]
+TABLES = ["plans", "members", "patients", "benefits", "doctors", "cpt_codes", "icd10_codes", "pa_documents"]
+
+FIRST = ["Aarav", "Olivia", "Noah", "Emma", "Liam", "Ava", "Mateo", "Sofia", "Ethan", "Mia", "Lucas", "Isabella", "Arjun",
+         "Chloe", "Omar", "Grace", "Hiro", "Zara", "Diego", "Nina", "Kwame", "Leah", "Ivan", "Ananya", "Samuel", "Fatima"]
+LAST = ["Patel", "Johnson", "Kim", "Garcia", "Nguyen", "Brown", "Haddad", "Silva", "Kowalski", "Mensah", "Lopez", "Ito",
+        "Reddy", "Martin", "Novak", "Ahmed", "Clarke", "Moreau", "Singh", "Walker", "Costa", "Ibrahim", "Larsen", "Das"]
+
+# What the doctor's note or the ambient-listening transcript might say for each service (synthetic).
+VISIT_NOTES = {
+    "99213": "Established patient seen for cough for 10 days with low-grade fever. Lungs: scattered rhonchi, no wheeze. "
+             "Assessment: acute bronchitis. Plan: supportive care and fluids, return if worse. Low complexity visit.",
+    "99214": "Established patient for right knee osteoarthritis follow-up; pain worse on stairs. Moderate complexity decision "
+             "making. Procedure: corticosteroid injection into the right knee under sterile technique. Hypertension, stable on "
+             "current medication.",
+    "71046": "Chest X-ray, 2 views. Indication: cough for 3 weeks. Impression: no acute cardiopulmonary disease.",
+    "73721": "MRI of the right knee without contrast performed. Indication: right knee pain for 4 months despite 6 weeks of "
+             "physical therapy. Impression: findings consistent with osteoarthritis of the right knee, medial compartment.",
+    "97110": "Physical therapy session: therapeutic exercises for low back pain, core strengthening and stretching. Tolerated well.",
+}
 
 
 def _d(t: date, days: int) -> str:
     return (t + timedelta(days=days)).isoformat()
 
 
-def seed(today: date | None = None) -> dict[str, list[dict]]:
+def seed(today: date | None = None, extra_people: int = 40, rng_seed: int = 7) -> dict[str, list[dict]]:
     t = today or date.today()
+    rng = random.Random(rng_seed)
     plans = [  # plan_id, payer, payer_id, plan_name, insurance_type (X12 EB04), deductible, copay, coinsurance_pct, pa_turnaround_days
         ("PPO_GOLD", "Cedar Health Plan", "CEDAR01", "Cedar PPO Gold", "PR", 500, 25, 20, 3),
         ("HMO_SILVER", "Maple Care", "MAPLE01", "Maple HMO Silver", "HM", 1500, 40, 30, 5),
         ("BASIC", "Birch Mutual", "BIRCH01", "Birch Basic", "C1", 1000, 30, 25, 4),
     ]
-    members = [  # member_id, first_name, last_name, plan_id, coverage_start, coverage_end, deductible_met
-        ("M-001", "ASHA", "RAO", "PPO_GOLD", _d(t, -200), _d(t, 165), 500),
-        ("M-002", "DANIEL", "OKAFOR", "HMO_SILVER", _d(t, -200), _d(t, 165), 200),
-        ("M-003", "LENA", "FISCHER", "PPO_GOLD", _d(t, -200), _d(t, -1), 0),
-        ("M-004", "RAVI", "MENON", "HMO_SILVER", _d(t, -200), _d(t, 165), 1500),
-        ("M-005", "MARIA", "SANTOS", "PPO_GOLD", _d(t, -30), _d(t, 335), 0),
-        ("M-006", "TOM", "BECKER", "BASIC", _d(t, -200), _d(t, 165), 1000),
+    payer_of = {p[0]: p[2] for p in plans}
+    # Named demo people: patient_id, first, last, dob, member_id, plan_id, coverage (start, end offsets), deductible_met, on payer roster
+    named = [
+        ("P-001", "ASHA", "RAO", "1984-03-12", "M-001", "PPO_GOLD", (-200, 165), 500, True),
+        ("P-002", "DANIEL", "OKAFOR", "1971-07-30", "M-002", "HMO_SILVER", (-200, 165), 200, True),
+        ("P-003", "LENA", "FISCHER", "1990-11-02", "M-003", "PPO_GOLD", (-200, -1), 0, True),
+        ("P-004", "RAVI", "MENON", "1966-01-19", "M-004", "HMO_SILVER", (-200, 165), 1500, True),
+        ("P-005", "MARIA", "SANTOS", "1979-05-25", "M-005", "PPO_GOLD", (-30, 335), 0, True),
+        ("P-006", "TOM", "BECKER", "1958-09-08", "M-006", "BASIC", (-200, 165), 1000, True),
+        ("P-007", "PRIYA", "NAIR", "1988-02-14", "M-007", "PPO_GOLD", (-200, 165), 300, True),
+        ("P-008", "JAMES", "CARTER", "1975-12-03", "M-008", "BASIC", (-200, 165), 400, True),
+        ("P-009", "KENJI", "SATO", "1993-06-21", "M-009", "HMO_SILVER", (-200, 165), 1500, True),
+        ("P-010", "ELENA", "ROSSI", "1982-08-17", "M-310", "PPO_GOLD", (-200, 165), 0, False),  # changed plans: payer has no record
     ]
+    members, patients = [], []
+    for pid, first, last, dob, mid, plan, (a, b), met, on_roster in named:
+        patients.append({"patient_id": pid, "first_name": first, "last_name": last, "dob": dob, "member_id": mid,
+                         "payer_id": payer_of[plan], "phone": f"555-01{pid[-2:]}"})
+        if on_roster:
+            members.append({"member_id": mid, "first_name": first, "last_name": last, "dob": dob, "plan_id": plan,
+                            "coverage_start": _d(t, a), "coverage_end": _d(t, b), "deductible_met": met})
+    for i in range(extra_people):
+        pid, mid = f"P-{100 + i:03d}", f"M-{100 + i:03d}"
+        first, last = rng.choice(FIRST).upper(), rng.choice(LAST).upper()
+        dob = date(rng.randint(1950, 2005), rng.randint(1, 12), rng.randint(1, 28)).isoformat()
+        plan = rng.choice(["PPO_GOLD", "PPO_GOLD", "HMO_SILVER", "BASIC"])
+        ended = rng.random() < 0.06
+        deductible = {"PPO_GOLD": 500, "HMO_SILVER": 1500, "BASIC": 1000}[plan]
+        patients.append({"patient_id": pid, "first_name": first, "last_name": last, "dob": dob, "member_id": mid,
+                         "payer_id": payer_of[plan], "phone": f"555-02{i:02d}"})
+        members.append({"member_id": mid, "first_name": first, "last_name": last, "dob": dob, "plan_id": plan,
+                        "coverage_start": _d(t, -300), "coverage_end": _d(t, -rng.randint(1, 20) if ended else 200),
+                        "deductible_met": rng.choice([0, deductible // 2, deductible])})
     cpt = [  # cpt, description, service_type (X12 EQ01), specialty, bookable, keywords for procedures done in the visit
         ("99213", "Office visit, established patient, low complexity", "98", "Family Medicine", True, ""),
         ("99214", "Office visit, established patient, moderate complexity", "98", "Orthopedics", True, ""),
@@ -42,16 +92,17 @@ def seed(today: date | None = None) -> dict[str, list[dict]]:
     ]
     allowed = {"99213": (110, 95, 100), "99214": (150, 140, 145), "71046": (90, 80, 85),
                "73721": (950, 820, 900), "97110": (60, 0, 65), "20610": (120, 110, 115)}
-    benefits = []  # plan_id, cpt, covered, pa_required, allowed_amount, copay_applies
+    benefits = []
     for code, amounts in allowed.items():
         for plan, amount in zip(("PPO_GOLD", "HMO_SILVER", "BASIC"), amounts):
-            covered = not (plan == "HMO_SILVER" and code == "97110")
-            benefits.append((plan, code, covered, code == "73721", amount, code in ("99213", "99214")))
+            benefits.append((plan, code, not (plan == "HMO_SILVER" and code == "97110"), code == "73721", amount,
+                             code in ("99213", "99214")))
     doctors = [  # doctor_id, name, specialty, npi (synthetic), networks, days
         ("D-01", "Dr. Meera Iyer", "Family Medicine", "1000000011", "PPO_GOLD|HMO_SILVER|BASIC", "Mon|Tue|Wed|Thu|Fri"),
+        ("D-05", "Dr. Paul Mendes", "Family Medicine", "1000000052", "PPO_GOLD|BASIC", "Mon|Tue|Wed|Thu|Fri"),
         ("D-02", "Dr. Samuel Ortiz", "Orthopedics", "1000000029", "PPO_GOLD|HMO_SILVER", "Mon|Wed|Fri"),
         ("D-03", "Dr. Lina Park", "Radiology", "1000000037", "PPO_GOLD|HMO_SILVER|BASIC", "Mon|Tue|Wed|Thu|Fri"),
-        ("D-04", "Dr. Omar Haddad", "Physical Therapy", "1000000045", "PPO_GOLD|BASIC", "Tue|Thu"),
+        ("D-04", "Dr. Omar Haddad", "Physical Therapy", "1000000045", "PPO_GOLD|HMO_SILVER|BASIC", "Tue|Thu"),
     ]
     icd = [  # code, description, keywords (| separated), replaces (symptom codes this diagnosis makes redundant)
         ("R05.9", "Cough, unspecified", "cough", ""),
@@ -66,34 +117,16 @@ def seed(today: date | None = None) -> dict[str, list[dict]]:
                ("73721", "Knee X-ray report")]
     cols = {
         "plans": ["plan_id", "payer", "payer_id", "plan_name", "insurance_type", "deductible", "copay", "coinsurance_pct", "pa_turnaround_days"],
-        "members": ["member_id", "first_name", "last_name", "plan_id", "coverage_start", "coverage_end", "deductible_met"],
         "benefits": ["plan_id", "cpt", "covered", "pa_required", "allowed_amount", "copay_applies"],
         "doctors": ["doctor_id", "name", "specialty", "npi", "networks", "days"],
         "cpt_codes": ["cpt", "description", "service_type", "specialty", "bookable", "keywords"],
         "icd10_codes": ["code", "description", "keywords", "replaces"],
         "pa_documents": ["cpt", "document"],
     }
-    rows = {"plans": plans, "members": members, "benefits": benefits, "doctors": doctors, "cpt_codes": cpt,
-            "icd10_codes": icd, "pa_documents": pa_docs}
-    return {k: [dict(zip(cols[k], r)) for r in v] for k, v in rows.items()}
-
-
-# Requests a patient might phone in, each with the note the doctor writes after the visit.
-SCENARIOS = [
-    {"name": "Cough, office visit (covered, no prior auth)", "member_id": "M-001", "payer_id": "CEDAR01", "first": "ASHA", "last": "RAO",
-     "cpt": "99213", "note": "Established patient seen for cough for 10 days with low-grade fever. Lungs: scattered rhonchi, "
-     "no wheeze. Assessment: acute bronchitis. Plan: supportive care and fluids, return if worse. Low complexity visit."},
-    {"name": "Knee MRI (needs prior authorization)", "member_id": "M-002", "payer_id": "MAPLE01", "first": "DANIEL", "last": "OKAFOR",
-     "cpt": "73721", "note": "MRI of the right knee without contrast performed. Indication: right knee pain for 4 months despite "
-     "6 weeks of physical therapy. Impression: findings consistent with osteoarthritis of the right knee, medial compartment."},
-    {"name": "Knee follow-up with injection (deductible not met)", "member_id": "M-005", "payer_id": "CEDAR01", "first": "MARIA", "last": "SANTOS",
-     "cpt": "99214", "note": "Established patient for right knee osteoarthritis follow-up; pain worse on stairs. Moderate complexity "
-     "decision making. Procedure: corticosteroid injection into the right knee under sterile technique. Hypertension, stable on "
-     "current medication."},
-    {"name": "Coverage ended", "member_id": "M-003", "payer_id": "CEDAR01", "first": "LENA", "last": "FISCHER", "cpt": "99213", "note": ""},
-    {"name": "Member not found", "member_id": "M-999", "payer_id": "CEDAR01", "first": "SAM", "last": "PATEL", "cpt": "99213", "note": ""},
-    {"name": "Physical therapy not covered by the plan", "member_id": "M-004", "payer_id": "MAPLE01", "first": "RAVI", "last": "MENON", "cpt": "97110", "note": ""},
-]
+    rows = {"plans": plans, "benefits": benefits, "doctors": doctors, "cpt_codes": cpt, "icd10_codes": icd, "pa_documents": pa_docs}
+    out = {k: [dict(zip(cols[k], r)) for r in v] for k, v in rows.items()}
+    out["members"], out["patients"] = members, patients
+    return out
 
 
 # ---------------------------------------------------------------- loading

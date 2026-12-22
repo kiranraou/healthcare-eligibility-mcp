@@ -1,15 +1,18 @@
-# Visit Ready agents: from the patient's call to the claim
+# Visit Ready agents: appointment to claim
 
-A Streamlit app for **Databricks Apps** with five agents that handle a clinic's front office for one patient request:
+A Streamlit app for **Databricks Apps** that follows a clinic's real revenue cycle, with six agents:
 
-| Step | Agent | What it does |
+| Step | Who | What happens |
 |---|---|---|
-| 1 | **Eligibility Agent** (clinic) ↔ **Health Plan Agent** (payer) | Builds an **X12 270** eligibility request, sends it to the health plan agent, which answers with an **X12 271**. The clinic agent parses the 271: active coverage, service covered, in network, deductible remaining, copay, coinsurance, prior-auth flag (EB11). |
-| 2 | **Scheduling Agent** | No booking if the member isn't found (AAA*75), coverage isn't active (EB*6) or the service isn't covered (EB*I). Otherwise it books the earliest in-network doctor of the right specialty, after the plan's prior-auth decision time if authorization is needed. |
-| 3 | **Prior Auth Agent** | If the 271 says authorization is required, it adds the service to the **Authorization queue** with the documents the plan needs. Staff approve and send it (the plan's decision is simulated). |
-| 4 | **Coding & Billing Agent** | After the visit it reads the doctor's note, picks ICD-10 and CPT codes **only from the master code tables** (Claude if a key is set, otherwise keyword rules) and builds the claim with the patient/plan split from the 271. The claim goes to the **Claims queue**, is **held until any required authorization is approved**, and shows an **837P preview**. |
+| 1 | **Scheduling Agent** (help desk) | The patient calls; the help desk books a visit today or later with an in-network doctor for the plan on file. Visits more than **7 days** out wait, because payers only answer eligibility for dates of service within 7 days. Urgent visits can be checked straight away with a real-time 270. |
+| 2 | **Eligibility Agent** ↔ **Health Plan Agent** | Each night the clinic sends **one X12 270 file per payer** for every unchecked visit in the next 7 days (the way thousands of patients are verified, not one API call each). The payer answers with a **271 file**: active, inactive, service not covered, or an **AAA rejection** (73 name, 71 birth date, 72 member ID, 75 not found, 62 outside the date window). |
+| 2 | **Triage Agent** (RCM) | Reads every rejection and compares the appointment with the patient's registration record. Typos (misspelled name, wrong birth date, member ID without the dash) become an **agent fix**: RCM approves it and a real-time 270 is resent. Inactive or not-covered patients go to the **front desk call list** (renew insurance, self-pay, reschedule). "Subscriber not found" goes to **RCM to check the payer portal**. |
+| 2 | **Prior Auth Agent** | Services the 271 flags as needing authorization go to the prior-auth queue, with a warning if the plan's decision may come after the visit. |
+| 3 | **Coding & Billing Agent** | Verified patients see the doctor. The doctor's note or **ambient-listening transcript** is coded (ICD-10 and CPT from the master tables; Claude if a key is set, otherwise rules) and the claim is built with an **837P preview**, held until any authorization is approved. |
 
-People approve every authorization and every claim. Rules and the 271 decide coverage, booking and holds; Claude only reads notes, and codes it returns that aren't in the master tables are dropped.
+People approve every fix, authorization and claim. Rules and the 271 decide coverage and routing; Claude only reads notes.
+
+The setup notebook also runs a **20,000-visit batch** (under a second) and writes `eligibility_results` and `rcm_work_queue` Delta tables: typically ~85% come back active and the Triage Agent can fix about 40% of the rest without a person looking anything up.
 
 All data is synthetic. The X12 is a simplified 5010 subset (real segment order and element positions, fewer segments).
 
@@ -17,18 +20,18 @@ All data is synthetic. The X12 is a simplified 5010 subset (real segment order a
 
 | File | Purpose |
 |---|---|
-| `app.py` | Streamlit app: Patient call, Authorization queue, Claims queue, Schedule, Agents & master data |
-| `agents.py` | The five agents |
-| `x12.py` | 270 build/parse, 271 build/parse, 837P preview |
-| `data.py` | Master data (seven tables), six demo scenarios, loaders for Delta tables |
-| `setup_master_data.py` | Databricks notebook: creates the Delta tables and runs every scenario |
+| `app.py` | Streamlit app: Appointments, Batch eligibility, RCM work queue, Prior auth, Visits & claims, Agents & data |
+| `agents.py` | The six agents |
+| `x12.py` | Batch 270 and 271 build/parse, AAA reason codes, 837P preview |
+| `data.py` | Master data (payer roster and clinic registrations kept separate), visit notes, Delta loaders |
+| `setup_master_data.py` | Databricks notebook: master tables, 20,000-visit batch, results and work-queue tables |
 | `app.yaml`, `requirements.txt`, `.streamlit/config.toml` | Databricks App settings |
-| `tests/test_agents.py` | 12 unit tests |
+| `tests/test_agents.py` | 13 unit tests |
 
 ## Run it on Databricks Free Edition
 
 1. **Pull** the latest code into your workspace Git folder (branch `claude/lucid-babbage-tsl3eo`).
-2. Open `visit_ready_agents/setup_master_data.py` as a notebook and **Run all**. It writes seven tables into `workspace.visit_ready` (`plans`, `members`, `benefits`, `doctors`, `cpt_codes`, `icd10_codes`, `pa_documents`) and shows every scenario's result.
+2. Open `visit_ready_agents/setup_master_data.py` as a notebook and **Run all**. It writes the master tables into `workspace.visit_ready` (`plans`, `members`, `patients`, `benefits`, `doctors`, `cpt_codes`, `icd10_codes`, `pa_documents`), runs the 20,000-visit batch and saves `eligibility_results` and `rcm_work_queue`.
 3. **Compute → Apps → your app → Deploy** from the `visit_ready_agents` folder. App resources: `sql-warehouse` (Can use) and, optionally, secret `ambient / anthropic_api_key` as `anthropic-key`.
 4. Give the app's service principal read access: paste its ID into the last notebook cell and run it.
 
@@ -36,10 +39,12 @@ Without the tables or the warehouse the app still runs on the built-in copy of t
 
 ## Demo script (5 minutes)
 
-1. **Cough office visit**: covered, $25 copay, booked with Dr. Iyer. Step 4: the note becomes J20.9 + 99213 (cough R05.9 dropped because bronchitis is documented). Claim ready.
-2. **Knee MRI**: 271 says prior auth required, so the visit is booked after the 5-day decision window and AQ-001 lands in the authorization queue. Build the claim: it is **on hold**. Approve the authorization, and the claim can be submitted with the auth number on the 837P (REF*G1).
-3. **Knee follow-up with injection**: deductible not met. The note gives M17.11 + I10, 99214 + 20610; the patient pays $25 copay + $120 toward the deductible.
-4. **Coverage ended / Member not found / PT not covered**: the 271 stops the booking, with the reason staff tell the patient.
+1. **Step 1 · Appointments**: about 58 visits over the next 10 days. Filter "Waiting for window" to show the 7-day rule.
+2. **Step 2 · Batch eligibility**: press **Run tonight's 270 batch**. Three 270 files go out (one per payer); open one and its 271.
+3. **Step 2 · RCM work queue**: Priya Niar (name typo, AAA 73), James Carter (birth date, AAA 71), Kenji Sato (member ID, AAA 72) are agent fixes: approve one and it comes back Active. Elena Rossi (AAA 75) goes to the payer portal check. Lena Fischer (coverage ended) is on the front desk call list.
+4. **Prior auth**: Daniel Okafor's knee MRI is queued; approve it.
+5. **Step 3 · Visits & claims**: pick Maria Santos (99214), press **Visit done**: M17.11 + I10, 99214 + 20610, patient owes $145. Submit the claim. Do the same for the MRI: the claim is held until the authorization is approved.
+6. **Step 1**: book a visit with a typo in the last name and tick **Urgent**: the real-time 271 rejects it and it lands in the work queue at once.
 
 ## Tests
 

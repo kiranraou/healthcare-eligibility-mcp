@@ -1,66 +1,79 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Visit Ready: master data and a test run of the agents
-# MAGIC Creates seven Delta tables in `workspace.visit_ready` (plans, members, benefits, doctors, CPT and ICD-10 codes,
-# MAGIC prior-auth documents) and runs the five agents on them. All data is synthetic. Run the cells in order.
+# MAGIC # Visit Ready: master data, a 20,000-patient eligibility batch, and the agent flow
+# MAGIC 1. Creates the master Delta tables in `workspace.visit_ready` (plans, payer roster, clinic registrations, benefits, doctors, codes).
+# MAGIC 2. Runs a **20,000-visit X12 270/271 batch** and writes `eligibility_results` and `rcm_work_queue` tables.
+# MAGIC 3. Lets the Streamlit app read the tables.
+# MAGIC
+# MAGIC All data is synthetic. Run the cells in order.
 
 # COMMAND ----------
 
 import os, sys
 sys.path.insert(0, os.getcwd())  # this notebook sits next to data.py, x12.py and agents.py
 import data, agents, x12
-from datetime import date, timedelta
+from datetime import date
+from collections import Counter
+from pyspark.sql import functions as F
 
 CATALOG, SCHEMA = "workspace", "visit_ready"
 spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
+TODAY = date.today()
 print("Schema ready:", f"{CATALOG}.{SCHEMA}")
 
 # COMMAND ----------
 
-# Write the master tables as Delta (overwrite = refresh the coverage dates)
-from pyspark.sql import functions as F
-
-rows = data.seed()
+# Step 0: master tables (overwrite refreshes the coverage dates)
+rows = data.seed(TODAY)
 for table in data.TABLES:
     df = spark.createDataFrame(rows[table])
     if table == "members":
         df = df.withColumn("coverage_start", F.to_date("coverage_start")).withColumn("coverage_end", F.to_date("coverage_end"))
     df.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{CATALOG}.{SCHEMA}.{table}")
-    print(f"{table:<13} {df.count():>3} rows")
+    print(f"{table:<13} {df.count():>4} rows")
 
 # COMMAND ----------
 
-# Step 1: Eligibility Agent sends a 270 and reads the 271 (knee MRI scenario)
-M = agents.Master(data.load_from_spark(spark, CATALOG, SCHEMA))
-s = data.SCENARIOS[1]
-elig = agents.EligibilityAgent(M, agents.HealthPlanAgent(M)).verify(
-    s["member_id"], s["first"], s["last"], s["payer_id"], s["cpt"], (date.today() + timedelta(days=1)).isoformat())
-print(elig["x270"], "\n")
-print(elig["x271"], "\n")
-print(elig["parsed"])
+# Step 1 + 2 at scale: 20,000 visits in the next 7 days, one 270 file per payer, 271 back, every rejection triaged
+N = 20000
+big = agents.Master(data.seed(TODAY, extra_people=3000))
+visits = agents.simulate_bulk(big, N, TODAY)
+eligibility = agents.EligibilityAgent(big, agents.HealthPlanAgent(big, TODAY))
+batches = eligibility.run_batch(visits, TODAY)
+for b in batches:
+    print(f"{b['ref']}  {b['payer']:<18} sent {b['sent']:>6}  active {b['active']:>6}  rejected {b['rejected']:>5}  inactive {b['inactive']:>5}  not covered {b['not_covered']:>4}")
+print(Counter(v["elig_status"].split(":")[0] for v in visits))
 
 # COMMAND ----------
 
-# Steps 2-4 for every scenario: book, queue prior auth, code the note, build the claim
-out, booked = [], set()
-for n, s in enumerate(data.SCENARIOS, 1):
-    e = agents.EligibilityAgent(M, agents.HealthPlanAgent(M)).verify(
-        s["member_id"], s["first"], s["last"], s["payer_id"], s["cpt"], (date.today() + timedelta(days=1)).isoformat())
-    b = agents.SchedulingAgent(M).book(s["cpt"], e, (date.today() + timedelta(days=1)).isoformat(), booked, date.today())
-    row = {"scenario": s["name"], "booked": b["booked"], "result": b["reason"], "prior_auth": "", "codes": "", "claim": ""}
-    if b["booked"]:
-        a = b["appointment"]; booked.add((a["doctor_id"], a["date"], a["time"]))
-        appt = {**a, "appt_id": f"A-{200 + n}", "member_id": s["member_id"], "first": s["first"], "last": s["last"],
-                "patient": s["first"].title() + " " + s["last"].title(), "cpt": s["cpt"]}
-        pa = agents.PriorAuthAgent(M).request(appt, e, date.today())
-        coding = agents.code_note(s["note"], s["cpt"], M, use_claude=False)
-        claim = agents.build_claim(appt, coding, e, M, n)
-        row.update(result=f"{a['doctor']} {a['date']} {a['time']}", prior_auth="queued" if pa else "not needed",
-                   codes=", ".join([d["code"] for d in coding["diagnoses"]] + [p["cpt"] for p in coding["procedures"]]),
-                   claim=f"${claim['total_charge']:.2f}, patient ${claim['patient_total']:.2f}, "
-                         + (agents.claim_hold(claim, []) or "ready for review"))
-    out.append(row)
-display(spark.createDataFrame(out))
+# The first lines of one 270 file and its 271 reply
+print("\n".join(batches[0]["x270"].split("\n")[:22]))
+print("...")
+print("\n".join(batches[0]["x271"].split("\n")[:30]))
+
+# COMMAND ----------
+
+# Save results as Delta: eligibility_results (every visit) and rcm_work_queue (what people must work)
+res = [{"visit_id": v["appt_id"], "patient_id": v["patient_id"], "payer_id": v["payer_id"], "service_date": v["date"], "cpt": v["cpt"],
+        "result": v["elig_status"], "bucket": v["bucket"], "reject_code": v["elig"]["reject_code"],
+        "deductible_remaining": v["elig"]["deductible_remaining"], "copay": v["elig"]["copay"]} for v in visits]
+spark.createDataFrame(res).withColumn("service_date", F.to_date("service_date")) \
+    .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{CATALOG}.{SCHEMA}.eligibility_results")
+
+triage = agents.TriageAgent(big)
+queue = [triage.triage(v) for v in visits if v["bucket"] in ("rejected", "inactive", "not_covered")]
+wq = [{k: i[k] for k in ["appt_id", "patient", "visit", "reason", "route", "finding", "action"]} for i in queue]
+spark.createDataFrame(wq).write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{CATALOG}.{SCHEMA}.rcm_work_queue")
+print(f"{len(res)} results saved; {len(wq)} items in the RCM work queue")
+display(spark.table(f"{CATALOG}.{SCHEMA}.rcm_work_queue").groupBy("route").count().orderBy(F.desc("count")))
+
+# COMMAND ----------
+
+# How much manual work the agents remove: share of rejections the Triage Agent can fix from the registration record
+fixable = sum(i["route"] == agents.ROUTE_FIX for i in queue)
+print(f"Rejected or inactive: {len(queue)} of {N} ({len(queue) / N:.1%})")
+print(f"Agent can fix (RCM only approves): {fixable} ({fixable / max(len(queue), 1):.0%} of the queue)")
+print(f"Front desk calls: {sum(i['route'] == agents.ROUTE_DESK for i in queue)}   Payer portal checks: {sum(i['route'] == agents.ROUTE_PORTAL for i in queue)}")
 
 # COMMAND ----------
 
