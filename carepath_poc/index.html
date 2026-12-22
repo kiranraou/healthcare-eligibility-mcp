@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CarePath Agent Network | US Healthcare POC</title>
+<style>
+:root{--ink:#17243a;--muted:#66758b;--line:#e3e9f1;--bg:#f4f7fb;--blue:#2457d6;--blue2:#eaf0ff;--green:#13845b;--amber:#a96808;--red:#b64242;--card:#fff;--shadow:0 8px 26px rgba(22,42,75,.07)}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Arial}.top{background:#101e36;color:#fff;padding:21px max(22px,calc((100vw - 1180px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:12px}.logo{width:39px;height:39px;border-radius:12px;background:linear-gradient(135deg,#72a5ff,#315bd6);display:grid;place-items:center;font-weight:800;font-size:17px}.brand h1{font-size:18px;margin:0}.brand p{margin:2px 0 0;color:#b9c8e2;font-size:12px}.pill{border:1px solid #53647f;color:#d9e5fb;padding:6px 10px;border-radius:99px;font-size:11px}.wrap{max-width:1180px;margin:25px auto;padding:0 20px}.intro{display:flex;justify-content:space-between;gap:20px;margin-bottom:19px;align-items:flex-start}.intro h2{margin:0 0 6px;font-size:25px;letter-spacing:-.5px}.intro p{margin:0;color:var(--muted);max-width:720px}.notice{background:#fff8e9;border:1px solid #f1dfb8;color:#765014;padding:9px 12px;border-radius:10px;font-size:12px;max-width:350px}.grid{display:grid;grid-template-columns:1.05fr .95fr;gap:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:19px}.card h3{margin:0 0 14px;font-size:15px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700;margin:0 0 6px}input,select{width:100%;border:1px solid #d5deea;border-radius:9px;padding:10px 12px;font:inherit;color:var(--ink);background:#fff;outline:none}input:focus,select:focus{border-color:#6d91e8;box-shadow:0 0 0 3px #eaf0ff}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:13px}.field.full{grid-column:1/-1}.actions{display:flex;gap:10px;align-items:center;margin-top:15px;flex-wrap:wrap}button{border:0;border-radius:9px;padding:11px 16px;font:600 13px inherit;cursor:pointer}.primary{background:var(--blue);color:#fff}.primary:hover{background:#1947bd}.secondary{background:#eef2f8;color:#31435f}.small{font-size:11px;color:var(--muted)}.agent-list{display:grid;gap:9px}.agent{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:11px}.agent-icon{width:35px;height:35px;border-radius:10px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-weight:800}.agent strong{display:block;font-size:13px}.agent span{display:block;color:var(--muted);font-size:11px}.status{margin-left:auto;color:var(--muted);font-size:11px;white-space:nowrap}.status.done{color:var(--green);font-weight:700}.status.wait{color:var(--amber)}.results{margin-top:18px}.hidden{display:none}.result-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.result-head h3{margin:0}.tag{font-size:11px;padding:5px 8px;border-radius:99px;background:#edf7f2;color:var(--green);font-weight:700}.summarygrid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:13px 0}.metric{background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:10px}.metric b{display:block;font-size:15px}.metric span{font-size:10px;color:var(--muted)}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;background:#f7f9fc}td,th{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}.good{color:var(--green);font-weight:700}.warn{color:var(--amber);font-weight:700}.bad{color:var(--red);font-weight:700}.recommend{margin-top:13px;padding:14px;border-radius:11px;background:#f0f5ff;border:1px solid #d6e2ff}.recommend strong{color:#234da8}.recommend p{margin:5px 0 0;color:#40516d;font-size:12px}.bottomgrid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}.check{display:flex;gap:10px;align-items:flex-start;margin:13px 0;color:#42536c;font-size:12px}.check input{width:auto;margin-top:3px}.audit{background:#111e32;color:#d7e2f4;border-radius:10px;padding:12px;height:205px;overflow:auto;font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}.audit div{border-bottom:1px solid #293850;padding:3px 0}.audit .time{color:#91a6c5}.approve{background:var(--green);color:#fff}.approve:disabled{opacity:.4;cursor:not-allowed}.approved{padding:12px;border:1px solid #bce5d2;background:#effaf4;color:#126a4a;border-radius:10px;font-size:12px;margin-top:12px}.foot{color:#8290a4;text-align:center;font-size:11px;padding:22px}.subhead{font-size:12px;font-weight:700;margin:15px 0 7px;color:#40516d}.error{color:var(--red);font-size:12px;font-weight:600;margin:10px 0 0}[hidden]{display:none!important}.disclaimer{font-size:11px;color:#7b8798;margin-top:10px}@media(max-width:800px){.grid,.bottomgrid{grid-template-columns:1fr}.intro{display:block}.notice{margin-top:12px}.top{padding:18px 20px}.fields{grid-template-columns:1fr}.field.full{grid-column:auto}.summarygrid{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<header class="top"><div class="brand"><div class="logo">CP</div><div><h1>CarePath Agent Network</h1><p>US healthcare eligibility · prior authorization · UM coordination</p></div></div><div class="pill">MINI POC · SYNTHETIC DATA ONLY</div></header>
+<main class="wrap"><section class="intro"><div><h2>Eligibility-to-authorization decision support</h2><p>A provider-side agent network checks simulated member coverage, looks up plan-specific prior-authorization rules, validates the documentation checklist, and prepares a case for human UM review.</p></div><div class="notice"><b>Important:</b> This is an educational decision-support demo. It does not determine medical necessity, guarantee coverage, submit a real X12 transaction, or make an authorization decision.</div></section>
+<div class="grid"><section class="card"><h3>1. Patient service request</h3><div class="fields">
+<div class="field"><div class="label">Synthetic member ID</div><input id="member" value="DEMO-MBR-10482" list="members" autocomplete="off"><datalist id="members"><option value="DEMO-MBR-10482">Active, in network</option><option value="DEMO-MBR-20931">Coverage ended 2026-12-31</option><option value="DEMO-MBR-30577">Active, out of network</option></datalist></div><div class="field"><div class="label">Payer / plan</div><select id="payer"><option value="commercial">Northstar Commercial PPO (demo)</option><option value="medicare">Sample Medicare Advantage HMO</option><option value="medicaid">Sample State Medicaid MCO</option></select></div>
+<div class="field"><div class="label">Service requested</div><select id="service"><option value="mri">MRI - lumbar spine (CPT 72148)</option><option value="office">Primary care office visit (CPT 99213)</option><option value="pt">Outpatient physical therapy (CPT 97110)</option><option value="ct">CT scan - abdomen (CPT 74160)</option></select></div><div class="field"><div class="label">Place of service</div><select id="pos"><option>Outpatient hospital</option><option>Independent imaging center</option><option>Physician office</option></select></div>
+<div class="field"><div class="label">Requested service date</div><input id="svcdate" type="date" value="2027-01-15"></div><div class="field"><div class="label">Urgency</div><select id="urgency"><option value="routine">Routine</option><option value="urgent">Urgent - provider attests delay risks health</option></select></div>
+<div class="field full"><div class="label">Documentation packet (sample)</div><select id="packet"><option value="partial">Some records missing</option><option value="complete">All required records attached</option></select></div>
+<div class="field full"><div class="label">Clinical summary (synthetic)</div><input id="clinical" value="Persistent lower back pain; conservative treatment attempted for 6 weeks."></div>
+</div><div class="actions"><button class="primary" onclick="runDemo()">Run healthcare agent workflow →</button><button class="secondary" onclick="resetDemo()">Reset demo</button></div><p class="error" id="formError" role="alert" hidden></p><p class="small">All member, plan, policy and clinical details are fictional and preconfigured for demonstration. Sample members: DEMO-MBR-10482 (active), DEMO-MBR-20931 (coverage ended), DEMO-MBR-30577 (out of network). Any other ID returns "member not found".</p></section>
+<section class="card"><h3>2. Coordinated agent network</h3><div class="agent-list">
+<div class="agent"><div class="agent-icon">P</div><div><strong>Provider Intake Agent</strong><span>Validates request fields and service context</span></div><div class="status" id="sIntake">Ready</div></div>
+<div class="agent"><div class="agent-icon">EL</div><div><strong>Eligibility Agent</strong><span>Interprets simulated 270/271 coverage response</span></div><div class="status" id="sElig">Ready</div></div>
+<div class="agent"><div class="agent-icon">PA</div><div><strong>Plan Policy Agent</strong><span>Checks synthetic plan/service PA rule matrix</span></div><div class="status" id="sPolicy">Ready</div></div>
+<div class="agent"><div class="agent-icon">DOC</div><div><strong>Clinical Documentation Agent</strong><span>Checks required records are present or missing</span></div><div class="status" id="sDoc">Ready</div></div>
+<div class="agent"><div class="agent-icon">UM</div><div><strong>UM Routing Agent</strong><span>Builds a review-ready case and routing suggestion</span></div><div class="status" id="sUM">Ready</div></div>
+</div></section></div>
+<section class="card results hidden" id="results"><div class="result-head"><h3>3. Workflow findings</h3><span class="tag">Simulation complete</span></div>
+<div class="summarygrid"><div class="metric"><b id="mCoverage">—</b><span>Eligibility status</span></div><div class="metric"><b id="mPA">—</b><span>Plan PA requirement</span></div><div class="metric"><b id="mDocs">—</b><span>Documentation status</span></div><div class="metric"><b id="mRoute">—</b><span>Suggested next step</span></div></div>
+<div class="subhead">Simulated eligibility response (271 interpretation)</div><div class="table-wrap"><table><thead><tr><th>Field</th><th>Simulated result</th><th>Interpretation</th></tr></thead><tbody id="eligRows"></tbody></table></div>
+<div class="subhead">Plan policy and documentation checks</div><div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Notes</th></tr></thead><tbody id="checkRows"></tbody></table></div>
+<div class="recommend" id="recommendation"></div><div class="bottomgrid"><div><h3>4. Human UM review gate</h3><p class="small">The POC can prepare a draft authorization intake packet. It does not submit an X12 278 or approve/deny medical necessity.</p><label class="check"><input type="checkbox" id="consent"> I reviewed the eligibility, plan rule and documentation findings. I approve creating a local draft case for human UM review.</label><button class="approve" id="approveBtn" disabled onclick="approveDraft()">Create draft UM review case</button><div id="approvalMessage"></div></div><div><h3>5. Agent execution audit trail</h3><div class="audit" id="audit"><div><span class="time">[Ready]</span> Waiting for a synthetic service request.</div></div></div></div>
+<p class="disclaimer">Operational note: Eligibility is not a guarantee of payment. PA requirements are payer-, plan-, service-, network-, place-of-service- and date-specific. Actual decisions require authoritative payer policy and qualified clinical review.</p></section>
+<div class="foot">CarePath Agent Network · US Healthcare Mini POC · Synthetic member, plan, policy and clinical data only · No real payer or provider connection</div></main>
+<script>
+const rules={
+ commercial:{mri:true,office:false,pt:true,ct:true,plan:'Northstar Commercial PPO (fictional)',network:'In-network',copay:'$40 specialist / imaging subject to deductible',start:'2027-01-01',end:'2027-12-31'},
+ medicare:{mri:true,office:false,pt:true,ct:true,plan:'Sample Medicare Advantage HMO',network:'In-network PCP; referral rules apply',copay:'Per synthetic Evidence of Coverage',start:'2027-01-01',end:'2027-12-31'},
+ medicaid:{mri:true,office:false,pt:false,ct:true,plan:'Sample State Medicaid MCO',network:'In-network',copay:'No copay in this synthetic scenario',start:'2027-01-01',end:'2027-12-31'}
+};
+// Synthetic members returned by the simulated 271. Any other ID = member not found.
+const members={
+ 'DEMO-MBR-10482':{status:'Active',inNetwork:true},
+ 'DEMO-MBR-20931':{status:'Active',inNetwork:true,start:'2026-01-01',end:'2026-12-31'},
+ 'DEMO-MBR-30577':{status:'Active',inNetwork:false}
+};
+const services={mri:{name:'MRI lumbar spine',code:'72148',docs:['Recent clinical notes','Conservative treatment history','Prior imaging / diagnostic findings'],missing:['Prior imaging / diagnostic findings']},office:{name:'Primary care office visit',code:'99213',docs:['Visit reason / chief complaint'],missing:[]},pt:{name:'Outpatient physical therapy',code:'97110',docs:['PT evaluation','Plan of care','Visit count / prior therapy history'],missing:['Plan of care']},ct:{name:'CT abdomen',code:'74160',docs:['Clinical notes','Relevant labs where applicable','Prior diagnostic findings'],missing:['Relevant labs where applicable']}};
+const AGENTS=['sIntake','sElig','sPolicy','sDoc','sUM'];
+const ROUTE_STOP='Stop: verify coverage before scheduling';
+let current=null, runId=0;
+const $=id=>document.getElementById(id);
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function log(msg){const box=$('audit');const d=document.createElement('div');const s=document.createElement('span');s.className='time';s.textContent='['+new Date().toLocaleTimeString()+'] ';d.append(s,document.createTextNode(msg));box.appendChild(d);box.scrollTop=box.scrollHeight;}
+function status(id,text,done=true){const e=$(id);e.textContent=text;e.className='status '+(done?'done':'wait');}
+// Every value is escaped: typed text never becomes HTML.
+function row(a,b,c,cls=''){return `<tr><td><b>${esc(a)}</b></td><td class="${cls}">${esc(b)}</td><td>${esc(c)}</td></tr>`;}
+function showError(msg){const e=$('formError');e.textContent=msg;e.hidden=!msg;}
+function eligibility(memberId,plan,date){
+ const m=members[memberId];
+ if(!m)return{found:false,active:false,label:'Member not found',start:'—',end:'—',note:'No matching member in the simulated 271 response.'};
+ const start=m.start||plan.start,end=m.end||plan.end;
+ const inPeriod=date>=start&&date<=end;
+ const active=m.status==='Active'&&inPeriod;
+ return{found:true,active,inNetwork:m.inNetwork,start,end,label:active?'Active':'Not active on service date',
+  note:active?'Simulated 271 EB01=1: coverage active on the requested date':'Coverage period '+start+' to '+end+' does not include '+date};
+}
+function runDemo(){
+ const member=$('member').value.trim(),date=$('svcdate').value;
+ if(!member){showError('Enter a synthetic member ID.');return;}
+ if(!date){showError('Choose the requested service date.');return;}
+ showError('');
+ const id=++runId;const later=(ms,fn)=>setTimeout(()=>{if(id===runId)fn();},ms);
+ $('results').classList.add('hidden');$('approvalMessage').textContent='';$('consent').checked=false;$('consent').disabled=false;$('approveBtn').disabled=true;current=null;$('audit').innerHTML='';
+ AGENTS.forEach(a=>status(a,'Processing',false));
+ const payer=$('payer').value,service=$('service').value,urgency=$('urgency').value,pos=$('pos').value,packet=$('packet').value;
+ const plan=rules[payer],svc=services[service],pa=plan[service];
+ const elig=eligibility(member,plan,date);
+ const missing=packet==='complete'?[]:svc.missing;
+ log('Provider Intake Agent accepted '+member+' for '+svc.name+' (CPT '+svc.code+') on '+date+'.');
+ later(350,()=>{status('sIntake','Validated');status('sElig','Checking');log('Intake validation passed. Eligibility Agent started simulated 270/271 coverage interpretation.');});
+ later(750,()=>{status('sElig',elig.label,elig.active);log('Eligibility Agent: '+elig.label+'. '+elig.note+'.');
+  if(elig.active){status('sPolicy','Checking');}
+  else{['sPolicy','sDoc'].forEach(a=>status(a,'Skipped',false));status('sUM','Routing');log('Coverage not confirmed, so the PA and documentation checks were skipped.');}});
+ if(elig.active){
+  later(1150,()=>{status('sPolicy','Rule matched');status('sDoc','Checking');log('Plan Policy Agent matched CPT '+svc.code+' against the synthetic plan PA matrix: '+(pa?'PA required':'PA not required')+'.');});
+  later(1500,()=>{status('sDoc','Checklist ready');status('sUM','Routing');log('Documentation Agent evaluated '+svc.docs.length+' required evidence categories; '+missing.length+' missing in the sample packet.');});
+ }
+ later(1900,()=>{
+  const route=!elig.active?ROUTE_STOP:pa?(missing.length?'Pend for documentation completion':'Route to UM clinical review'):'No PA indicated by this synthetic rule; follow normal claim workflow';
+  current={member,payer,service,urgency,pos,date,plan,svc,pa,elig,missing,route};render(current);
+  status('sUM','Review route set');log('UM Routing Agent prepared recommendation: '+route+'.');log('No authorization decision or payer transaction was made.');
+  if(!elig.active){$('consent').disabled=true;$('approvalMessage').textContent='No draft UM case: confirm the member and coverage first.';}
+  $('results').classList.remove('hidden');$('results').scrollIntoView({behavior:'smooth',block:'start'});
+ });
+}
+function render(x){
+ const e=x.elig;
+ $('mCoverage').textContent=e.label;
+ $('mPA').textContent=!e.active?'Not checked':x.pa?'Required':'Not indicated';
+ $('mDocs').textContent=!e.active?'Not checked':x.missing.length?x.missing.length+' missing':'Complete';
+ $('mRoute').textContent=!e.active?'Verify coverage':x.pa?(x.missing.length?'Documentation pend':'UM review'):'Standard workflow';
+ const network=!e.found?'—':e.inNetwork?x.plan.network:'Out-of-network';
+ $('eligRows').innerHTML=[
+  row('Member ID',x.member,'Synthetic identifier; not a real member'),
+  row('Coverage status',e.label,e.note,e.active?'good':'bad'),
+  row('Plan / network',e.found?x.plan.plan:'—',e.found?network:'No plan returned',e.found&&!e.inNetwork?'warn':''),
+  row('Coverage dates',e.start+' to '+e.end,'Synthetic effective period'),
+  row('Benefit note',e.found?x.plan.copay:'—','Illustrative only; not a benefit guarantee')
+ ].join('');
+ let checks;
+ if(!e.active){checks=[row('Prior authorization','Not checked','Skipped because coverage is not confirmed for the service date.','warn')];}
+ else{checks=[
+  row('Prior authorization',x.pa?'Required':'Not indicated',x.pa?'Synthetic plan rule says this service requires PA.':'Synthetic plan rule does not flag PA for this service.',x.pa?'warn':'good'),
+  row('Place of service',x.pos,'Recorded on the case. This sample rule matrix does not vary by place of service; real payer rules often do.'),
+  ...x.svc.docs.map(d=>{const miss=x.missing.includes(d);return row(d,miss?'Missing':'Present',miss?'Needed to complete the sample intake checklist.':'Marked present in synthetic packet.',miss?'warn':'good');})
+ ];}
+ $('checkRows').innerHTML=checks.join('');
+ let msg;
+ if(!e.found)msg='The member ID did not match the simulated eligibility response. Check the ID with the patient or front desk before scheduling.';
+ else if(!e.active)msg='Coverage is not active on the requested date. Confirm current coverage with the patient and payer before any PA work.';
+ else if(x.pa)msg=x.missing.length?'PA is indicated by the sample plan rule, but the intake packet is incomplete. Obtain the missing documentation before clinical review.':'PA is indicated and the sample documentation checklist is complete. Route the case to a qualified UM clinician for review.';
+ else msg='The synthetic plan rule does not indicate PA for this service. This is not a guarantee of coverage or payment; verify current payer policy and benefit details.';
+ if(e.active&&!e.inNetwork)msg+=' The member is out of network for this plan: confirm out-of-network benefits or a network exception before the service.';
+ if(e.active&&x.urgency==='urgent')msg+=' The provider marked the request urgent; follow the payer\u2019s applicable urgent-review process and timeframes. The POC does not determine clinical urgency.';
+ const box=$('recommendation');box.textContent='';
+ const strong=document.createElement('strong');strong.textContent='Suggested next step: '+x.route;
+ const p1=document.createElement('p');p1.textContent=msg;
+ const p2=document.createElement('p');p2.textContent='Service: '+x.svc.name+' (CPT '+x.svc.code+') \u00b7 Place of service: '+x.pos+' \u00b7 Requested date: '+x.date;
+ box.append(strong,p1,p2);
+}
+$('consent').addEventListener('change',e=>$('approveBtn').disabled=!e.target.checked||!current||!current.elig.active);
+function approveDraft(){if(!current||!current.elig.active||!$('consent').checked)return;const id='UM-DEMO-'+Math.floor(100000+Math.random()*900000);const box=$('approvalMessage');box.textContent='';const d=document.createElement('div');d.className='approved';const b=document.createElement('b');b.textContent='Local draft case created: '+id;d.append(b,document.createElement('br'),document.createTextNode('Member '+current.member+' \u00b7 '+current.svc.name+' \u00b7 Routed: '+current.route+'. No X12 278 submitted; no payer contacted; no approval/denial decision.'));box.append(d);$('approveBtn').disabled=true;$('consent').disabled=true;log('Human user approved local draft case '+id+' for UM review.');log('Action receipt: draft only; no outbound 278, payer communication or clinical determination.');}
+function resetDemo(){runId++;showError('');AGENTS.forEach(a=>status(a,'Ready',false));$('results').classList.add('hidden');$('audit').innerHTML='<div><span class="time">[Ready]</span> Waiting for a synthetic service request.</div>';$('approvalMessage').textContent='';$('consent').checked=false;$('consent').disabled=false;$('approveBtn').disabled=true;current=null;}
+</script></body></html>
