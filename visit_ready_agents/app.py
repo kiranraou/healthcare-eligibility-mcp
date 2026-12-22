@@ -1,7 +1,6 @@
-"""Visit Ready agents: a simple Streamlit demo for Databricks Apps.
+"""Visit Ready: from the patient's call to the claim, with five agents. Streamlit app for Databricks Apps.
 
-Three agents (Front Desk, Health Plan, Prior Auth) clear booked visits from the master Delta tables.
-Run locally with:  streamlit run app.py   (uses the built-in sample data)
+Run locally with:  streamlit run app.py   (uses the built-in synthetic master data)
 """
 
 from __future__ import annotations
@@ -13,22 +12,19 @@ import streamlit as st
 
 import agents
 import data
+import x12
 
 st.set_page_config(page_title="Visit Ready agents", page_icon="🩺", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 2rem; max-width: 1320px}
 .vr-band {background: linear-gradient(120deg, #0B2545 0%, #13406E 100%); color: #fff; border-radius: 14px;
-  padding: 24px 28px; margin-bottom: 16px}
+  padding: 22px 28px; margin-bottom: 14px}
 .vr-band .eyebrow {font-size: .8rem; font-weight: 600; color: #9CC3EA; letter-spacing: .06em}
-.vr-band h1 {color: #fff; font-size: 2rem; font-weight: 700; margin: 6px 0 8px; padding: 0}
-.vr-band p {color: #D6E4F2; margin: 0; max-width: 64rem}
+.vr-band h1 {color: #fff; font-size: 1.9rem; font-weight: 700; margin: 6px 0 8px; padding: 0}
+.vr-band p {color: #D6E4F2; margin: 0; max-width: 66rem}
 [data-testid="stMetric"] {background: #fff; border: 1px solid #DCE3EC; border-left: 4px solid #1F5C99;
-  border-radius: 10px; padding: 12px 16px}
-.st-key-metrics [data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"] {border-left-color: #067647}
-.st-key-metrics [data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] {border-left-color: #1F5C99}
-.st-key-metrics [data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"] {border-left-color: #6941C6}
-.st-key-metrics [data-testid="stColumn"]:nth-child(5) [data-testid="stMetric"] {border-left-color: #B42318}
+  border-radius: 10px; padding: 10px 16px}
 </style>
 """, unsafe_allow_html=True)
 
@@ -38,162 +34,228 @@ def get_master():
     return data.load()
 
 
-master, source = get_master()
-ss = st.session_state
-ss.setdefault("approved", set())
-ss.setdefault("history", [])
-
-# ---------------------------------------------------------------- sidebar
+tables, source = get_master()
+M = agents.Master(tables)
 today = date.today()
-WINDOWS = {"Today": (0, 0), "Tomorrow": (1, 1), "Next 7 days": (0, 6), "Next 14 days": (0, 13)}
+ss = st.session_state
+for key, value in {"booked": set(), "bookings": [], "auth_queue": [], "claims": [], "journey": None,
+                   "n_appt": 200, "n_claim": 0, "n_auth": 70000, "ctrl": 0}.items():
+    ss.setdefault(key, value)
+
 with st.sidebar:
-    st.header("Settings")
-    window = st.radio("Which visits", list(WINDOWS), index=3)
-    threshold = st.number_input("Ask before sending an estimate over ($)", 0, 5000, 300, 50)
-    st.divider()
+    st.header("Visit Ready")
+    use_claude = st.toggle("Use Claude to read visit notes", value=agents.has_key(), disabled=not agents.has_key(),
+                           help="Needs the Anthropic key app resource. Without it, a keyword coder is used.")
     st.caption(f"Data: {source}")
     if st.button("Reload master data", width="stretch"):
         get_master.clear()
         st.rerun()
-    if st.button("Reset approvals", width="stretch"):
-        ss.approved, ss.history = set(), []
+    if st.button("Reset demo", width="stretch"):
+        for k in ["booked", "bookings", "auth_queue", "claims", "journey"]:
+            del ss[k]
         st.rerun()
-    st.caption("Synthetic data only. Not medical or billing advice.")
+    st.caption("Synthetic data only. Simplified X12 5010. Not medical, coding or billing advice.")
 
-lo, hi = WINDOWS[window]
-start, end = (today + timedelta(days=lo)).isoformat(), (today + timedelta(days=hi)).isoformat()
-results = agents.clear_all(master, start, end, threshold, ss.approved, today)
-counts = {k: sum(r["route"] == k for r in results) for k in agents.ROUTES}
-
-# ---------------------------------------------------------------- header
 st.markdown("""
 <div class="vr-band">
-  <div class="eyebrow">VISIT READY · THREE-AGENT DEMO</div>
-  <h1>Booked visits, cleared before the patient arrives</h1>
-  <p>The Front Desk Agent checks every booked visit with the Health Plan Agent, hands prior authorizations
-  to the Prior Auth Agent, and gives staff a short list: what is ready, what needs their approval, and what
-  needs a person.</p>
+  <div class="eyebrow">VISIT READY · PATIENT CALL TO CLAIM · FIVE AGENTS</div>
+  <h1>Check coverage, book the doctor, code the visit, queue what needs approval</h1>
+  <p>The Eligibility Agent sends an X12 270 to the health plan and reads the 271. The Scheduling Agent books an
+  in-network doctor. The Prior Auth Agent queues services that need authorization. After the visit, the Coding &amp;
+  Billing Agent reads the doctor's note and builds the claim. People approve every authorization and every claim.</p>
 </div>
 """, unsafe_allow_html=True)
 
-cols = st.container(key="metrics").columns(5)
-cols[0].metric(f"Visits · {window.lower()}", len(results))
-cols[1].metric("Ready", counts["ready"])
-cols[2].metric("Needs approval", counts["approval"])
-cols[3].metric("Waiting on plan", counts["waiting"])
-cols[4].metric("Needs a person", counts["person"])
+pending_auth = sum(a["status"] == "Pending approval" for a in ss.auth_queue)
+open_claims = sum(c["status"] != "Submitted" for c in ss.claims)
+c = st.columns(4)
+c[0].metric("Appointments booked", len(ss.bookings))
+c[1].metric("Authorizations to approve", pending_auth)
+c[2].metric("Claims to review", open_claims)
+c[3].metric("Claims submitted", sum(x["status"] == "Submitted" for x in ss.claims))
 
-tab_queue, tab_approve, tab_talk, tab_agents, tab_data, tab_roi = st.tabs(
-    ["Work queue", f"Approvals ({sum(len(r['actions']) for r in results)})", "Agent conversation",
-     "The agents", "Master data", "ROI"])
+t_call, t_auth, t_claims, t_sched, t_agents = st.tabs(
+    ["1 · Patient call", f"2 · Authorization queue ({pending_auth})", f"3 · Claims queue ({open_claims})",
+     "Schedule", "Agents & master data"])
 
-# ---------------------------------------------------------------- work queue
-with tab_queue:
-    if not results:
-        st.info("No booked visits in this window.")
-    else:
-        def next_step(r):
-            if r["reasons"]:
-                return r["reasons"][0]
-            if r["actions"]:
-                return " · ".join(a["label"] for a in r["actions"])
-            return "Prior authorization submitted; waiting for the plan." if r["route"] == "waiting" else "Nothing to do."
 
-        df = pd.DataFrame([{
-            "Date": r["appt"]["visit_date"], "Time": r["appt"]["visit_time"], "Visit": r["appt"]["appt_id"],
-            "Patient": r["appt"]["patient_label"], "Service": f"{r['appt']['service_name']} · {r['appt']['cpt']}",
-            "Plan": r["plan"], "Patient pays": r["patient_cost"], "Status": agents.ROUTES[r["route"]],
-            "Next step": next_step(r)} for r in results])
-        colour = {"Ready": "color:#067647;background-color:#ECFDF3", "Needs approval": "color:#1F5C99;background-color:#EFF6FF",
-                  "Waiting on plan": "color:#6941C6;background-color:#F4F3FF", "Needs a person": "color:#B42318;background-color:#FEF3F2"}
-        st.dataframe(df.style.map(lambda v: colour.get(v, "") + ";font-weight:600" if v in colour else "", subset=["Status"]),
-                     hide_index=True, width="stretch",
-                     column_config={"Patient pays": st.column_config.NumberColumn(format="$%.2f"),
-                                    "Next step": st.column_config.TextColumn(width="large")})
+def money(v):
+    return "–" if v is None else f"${v:,.2f}"
 
-# ---------------------------------------------------------------- approvals
-with tab_approve:
-    st.caption("The agents only propose these. Nothing is sent until a person approves it.")
-    pending = [(r, a) for r in results for a in r["actions"]]
-    if not pending:
-        st.success("Nothing waiting for approval.")
-    for r, a in pending:
-        with st.container(border=True):
-            c1, c2 = st.columns([5, 1])
-            c1.markdown(f"**{r['appt']['appt_id']} · {r['appt']['patient_label']} · {r['appt']['service_name']}** "
-                        f"on {r['appt']['visit_date']}  \n{a['label']}")
-            if c2.button("Approve", key=f"ok-{a['id']}", type="primary", width="stretch"):
-                ss.approved.add(a["id"])
-                ss.history.append(f"{a['id']} approved: {a['label']}")
-                st.rerun()
-    if ss.history:
-        st.markdown("**Approved this session**")
-        for h in ss.history:
-            st.write("• " + h)
 
-# ---------------------------------------------------------------- agent conversation
-with tab_talk:
-    if results:
-        pick = st.selectbox("Visit", [r["appt"]["appt_id"] for r in results],
-                            format_func=lambda i: next(f"{i} · {r['appt']['patient_label']} · {r['appt']['service_name']} · "
-                                                       f"{agents.ROUTES[r['route']]}" for r in results if r["appt"]["appt_id"] == i))
-        r = next(x for x in results if x["appt"]["appt_id"] == pick)
-        st.markdown(f"**Outcome: {agents.ROUTES[r['route']]}**")
-        for line in r["reasons"] + [a["label"] + " (waiting for approval)" for a in r["actions"]]:
-            st.write("• " + line)
-        for i, m in enumerate(r["messages"], 1):
-            with st.container(border=True):
-                st.markdown(f"**{i}. {agents.AGENT_CARDS[m['from']]['name']} → {agents.AGENT_CARDS[m['to']]['name']}** · `{m['skill']}`")
-                c1, c2 = st.columns(2)
-                c1.caption("Request")
-                c1.json(m["request"])
-                c2.caption("Response")
-                c2.json(m["response"])
-        if agents.has_key():
-            if st.button("Write a staff note with Claude"):
-                with st.spinner("Claude is writing..."):
-                    try:
-                        st.info(agents.staff_note(r))
-                    except Exception as err:  # noqa: BLE001
-                        st.error(f"Claude call failed: {type(err).__name__}")
+# ---------------------------------------------------------------- patient call
+with t_call:
+    left, right = st.columns([1, 2], gap="large")
+    with left:
+        st.subheader("Patient calls to book")
+        i = st.selectbox("Scenario", range(len(data.SCENARIOS)), format_func=lambda k: data.SCENARIOS[k]["name"])
+        s = data.SCENARIOS[i]
+        first = st.text_input("First name", s["first"], key=f"first-{i}")
+        last = st.text_input("Last name", s["last"], key=f"last-{i}")
+        member_id = st.text_input("Member ID (from insurance card)", s["member_id"], key=f"mem-{i}")
+        payers = [p["payer_id"] for p in tables["plans"]]
+        payer_id = st.selectbox("Health plan (from insurance card)", payers, index=payers.index(s["payer_id"]),
+                                format_func=lambda p: M.plan_by_payer[p]["payer"], key=f"payer-{i}")
+        bookable = [cpt for cpt, row in M.cpt.items() if row["bookable"]]
+        cpt = st.selectbox("Service", bookable, index=bookable.index(s["cpt"]),
+                           format_func=lambda k: f"{M.cpt[k]['description']} ({k})", key=f"cpt-{i}")
+        preferred = st.date_input("Preferred date", today + timedelta(days=1), min_value=today, key=f"date-{i}")
+        if st.button("Run front-office agents", type="primary", width="stretch"):
+            elig_agent = agents.EligibilityAgent(M, agents.HealthPlanAgent(M))
+            elig_agent.control = ss.ctrl
+            elig = elig_agent.verify(member_id.strip(), first, last, payer_id, cpt, preferred.isoformat())
+            ss.ctrl = elig_agent.control
+            booking = agents.SchedulingAgent(M).book(cpt, elig, preferred.isoformat(), ss.booked, today)
+            appt, pa = None, None
+            if booking["booked"]:
+                ss.n_appt += 1
+                appt = {**booking["appointment"], "appt_id": f"A-{ss.n_appt}", "member_id": member_id.strip(), "first": first.upper(),
+                        "last": last.upper(), "patient": f"{first.title()} {last.title()}", "cpt": cpt,
+                        "service": M.cpt[cpt]["description"], "plan": elig["plan"]["plan_name"]}
+                ss.booked.add((appt["doctor_id"], appt["date"], appt["time"]))
+                ss.bookings.append(appt)
+                pa = agents.PriorAuthAgent(M).request(appt, elig, today)
+                if pa:
+                    pa["id"] = f"AQ-{len(ss.auth_queue) + 1:03d}"
+                    ss.auth_queue.append(pa)
+            ss.journey = {"scenario": i, "elig": elig, "booking": booking, "appt": appt, "pa": pa, "coding": None, "claim": None}
+            st.rerun()
+
+    with right:
+        j = ss.journey
+        if not j:
+            st.info("Pick a scenario and press **Run front-office agents**.")
         else:
-            st.caption("Add the Anthropic key as an app resource to let Claude write staff notes.")
+            p, elig = j["elig"]["parsed"], j["elig"]
+            with st.container(border=True):
+                st.markdown("**Step 1 · Eligibility Agent ↔ Health Plan Agent** (X12 270 → 271)")
+                if not p["found"]:
+                    st.error("Member not found: " + "; ".join(p["errors"]))
+                else:
+                    st.dataframe(pd.DataFrame([
+                        ("Plan", p["plan_name"]), ("Coverage", "Active" if p["active"] else "Not active"),
+                        ("Coverage dates", f"{p['coverage_start']} to {p['coverage_end']}"),
+                        ("Service covered", {True: "Yes", False: "No", None: "–"}[p["covered"]]),
+                        ("Prior authorization required", "Yes" if p["auth_required"] else "No"),
+                        ("In network", {True: "Yes", False: "No", None: "–"}[p["in_network"]]),
+                        ("Deductible / remaining", f"{money(p['deductible'])} / {money(p['deductible_remaining'])}"),
+                        ("Copay", money(p["copay"])), ("Coinsurance", "–" if p["coinsurance_pct"] is None else f"{p['coinsurance_pct']:.0f}%"),
+                    ], columns=["271 field", "Value"]), hide_index=True, width="stretch")
+                a, b = st.columns(2)
+                with a.expander("X12 270 sent"):
+                    st.code(elig["x270"], language=None)
+                with b.expander("X12 271 received"):
+                    st.code(elig["x271"], language=None)
+            with st.container(border=True):
+                st.markdown("**Step 2 · Scheduling Agent**")
+                if j["booking"]["booked"]:
+                    ap = j["appt"]
+                    st.success(f"{ap['appt_id']} · {ap['doctor']} ({ap['specialty']}) · {ap['date']} {ap['time']} · {ap['status']}")
+                    st.caption(j["booking"]["reason"])
+                else:
+                    st.warning(j["booking"]["reason"])
+            with st.container(border=True):
+                st.markdown("**Step 3 · Prior Auth Agent**")
+                if j["pa"]:
+                    st.info(f"Added {j['pa']['id']} to the authorization queue: {j['pa']['service']} for {j['pa']['payer']}. "
+                            f"Documents needed: {'; '.join(j['pa']['documents'])}.")
+                elif j["booking"]["booked"]:
+                    st.write("No authorization needed for this service.")
+                else:
+                    st.write("Nothing to do: no appointment.")
+            if j["appt"]:
+                with st.container(border=True):
+                    st.markdown("**Step 4 · After the visit: Coding & Billing Agent**")
+                    note = st.text_area("Doctor's visit note (synthetic, editable)", data.SCENARIOS[j["scenario"]]["note"],
+                                        height=120, key=f"note-{j['appt']['appt_id']}")
+                    if st.button("Code the note and build the claim", type="primary"):
+                        with st.spinner("Reading the note..."):
+                            coding = agents.code_note(note, j["appt"]["cpt"], M, use_claude)
+                        ss.n_claim += 1
+                        claim = agents.build_claim(j["appt"], coding, elig, M, ss.n_claim)
+                        ss.claims = [x for x in ss.claims if x["appt_id"] != claim["appt_id"]] + [claim]
+                        j["coding"], j["claim"] = coding, claim
+                        st.rerun()
+                    if j["coding"]:
+                        cd, cl = j["coding"], j["claim"]
+                        st.caption(cd["source"])
+                        for w in cd["warnings"]:
+                            st.warning(w)
+                        st.dataframe(pd.DataFrame([{"ICD-10": d["code"], "Diagnosis": M.icd[d["code"]]["description"],
+                                                    "Evidence in note": d["evidence"]} for d in cd["diagnoses"]]),
+                                     hide_index=True, width="stretch")
+                        st.dataframe(pd.DataFrame([{"CPT": x["cpt"], "Service": x["description"], "Units": x["units"],
+                                                    "Charge": x["charge"], "Patient pays": x["patient"], "Plan pays": x["plan_pays"]}
+                                                   for x in cl["lines"]]), hide_index=True, width="stretch",
+                                     column_config={k: st.column_config.NumberColumn(format="$%.2f") for k in ["Charge", "Patient pays", "Plan pays"]})
+                        hold = agents.claim_hold(cl, ss.auth_queue)
+                        st.markdown(f"**Claim {cl['claim_id']}** · total {money(cl['total_charge'])} · patient owes {money(cl['patient_total'])} · "
+                                    + (f":orange[On hold: {hold}]" if hold else ":green[Ready for review in the claims queue]"))
+                        for n in cl["notes"]:
+                            st.caption(n)
 
-# ---------------------------------------------------------------- agents
-with tab_agents:
-    st.markdown("Each agent has a card that says what it does, like a published API. "
-                "**Rules decide; the language model only writes notes; people approve what goes out.**")
-    for col, (key, card) in zip(st.columns(3), agents.AGENT_CARDS.items()):
+# ---------------------------------------------------------------- authorization queue
+with t_auth:
+    st.caption("The Prior Auth Agent queues these. Approving means staff send the request; the plan's decision is simulated as approved.")
+    if not ss.auth_queue:
+        st.success("No authorizations waiting.")
+    for a in ss.auth_queue:
+        with st.container(border=True):
+            l, r = st.columns([4, 1])
+            l.markdown(f"**{a['id']} · {a['patient']} · {a['service']} ({a['cpt']})**  \n{a['payer']} · visit {a['visit_date']} · "
+                       f"send by {a['send_by']} · status **{a['status']}**" + (f" · auth number `{a['auth_number']}`" if a["auth_number"] else ""))
+            l.caption("Documents to attach: " + "; ".join(a["documents"]))
+            if a["status"] == "Pending approval":
+                if r.button("Approve and send", key=f"pa-ok-{a['id']}", type="primary", width="stretch"):
+                    ss.n_auth += 1
+                    a["status"], a["auth_number"] = "Approved", f"PA-{ss.n_auth}"
+                    for b in ss.bookings:
+                        if b["appt_id"] == a["appt_id"]:
+                            b["status"] = "Booked, authorization approved"
+                    st.rerun()
+                if r.button("Reject", key=f"pa-no-{a['id']}", width="stretch"):
+                    a["status"] = "Rejected by staff"
+                    st.rerun()
+
+# ---------------------------------------------------------------- claims queue
+with t_claims:
+    st.caption("Every claim waits for a person. Claims stay on hold until any required authorization is approved.")
+    if not ss.claims:
+        st.info("No claims yet. Book a visit, then use Step 4 on the Patient call tab.")
+    for cl in ss.claims:
+        auth = next((a["auth_number"] for a in ss.auth_queue if a["appt_id"] == cl["appt_id"] and a["status"] == "Approved"), "")
+        cl["auth_number"] = auth
+        hold = agents.claim_hold(cl, ss.auth_queue)
+        with st.container(border=True):
+            l, r = st.columns([4, 1])
+            status = cl["status"] if cl["status"] == "Submitted" else (f"On hold: {hold}" if hold else "Ready to submit")
+            l.markdown(f"**{cl['claim_id']} · {cl['appt_id']} · {cl['first'].title()} {cl['last'].title()}** · {cl['payer']}  \n"
+                       f"Diagnoses: {', '.join(d['code'] for d in cl['diagnoses']) or 'none'} · Services: {', '.join(x['cpt'] for x in cl['lines'])} · "
+                       f"total {money(cl['total_charge'])} · patient {money(cl['patient_total'])}  \nStatus: **{status}**")
+            with l.expander("837P claim preview"):
+                st.code(x12.build_837p(cl, int(cl["claim_id"][3:])), language=None)
+            if cl["status"] != "Submitted":
+                if r.button("Approve and submit", key=f"cl-{cl['claim_id']}", type="primary", width="stretch", disabled=bool(hold)):
+                    cl["status"] = "Submitted"
+                    st.rerun()
+
+# ---------------------------------------------------------------- schedule
+with t_sched:
+    if ss.bookings:
+        st.dataframe(pd.DataFrame([{k: b[k] for k in ["appt_id", "date", "time", "patient", "service", "doctor", "plan", "status"]}
+                                   for b in sorted(ss.bookings, key=lambda b: (b["date"], b["time"]))]), hide_index=True, width="stretch")
+    else:
+        st.info("No appointments booked yet.")
+
+# ---------------------------------------------------------------- agents and data
+with t_agents:
+    cols = st.columns(5)
+    for col, (name, side, job) in zip(cols, agents.AGENT_CARDS):
         with col.container(border=True):
-            st.markdown(f"**{card['name']}**  \n{card['side']} side")
-            for s in card["skills"]:
-                st.markdown(f"Skill `{s['id']}`  \nIn: {s['input']}  \nOut: {s['output']}")
-            st.caption(card["privacy"])
-    st.markdown("""
-**How a visit is cleared**
-1. Front Desk asks Health Plan: is this member covered for this service on this date, and is prior authorization needed?
-2. If prior authorization is needed, Front Desk asks Prior Auth: is one on file, are the documents complete, what is the send-by date?
-3. Front Desk works out what the patient will pay and decides: **Ready**, **Needs approval** (submit a prior authorization, send an estimate), **Waiting on plan**, or **Needs a person** (with the reason).
-""")
-
-# ---------------------------------------------------------------- master data
-with tab_data:
-    st.caption(f"Source: {source}")
-    table = st.selectbox("Table", data.TABLES)
-    st.dataframe(pd.DataFrame(master[table]), hide_index=True, width="stretch")
-
-# ---------------------------------------------------------------- ROI
-with tab_roi:
-    st.caption("Illustrative. Replace with the client's figures.")
-    c1, c2 = st.columns(2)
-    visits = c1.number_input("Visits per day", 0, 100000, 200, 10)
-    minutes = c1.number_input("Staff minutes saved per visit", 0.0, 60.0, 5.0, 0.5)
-    rate = c2.number_input("Staff cost per hour ($)", 0, 500, 30, 1)
-    days = c2.number_input("Working days per year", 0, 366, 250, 5)
-    cost = c2.number_input("Platform cost per year ($)", 0, 10_000_000, 40000, 1000)
-    hours = visits * minutes / 60 * days
-    saved = hours * rate
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Staff hours saved a year", f"{hours:,.0f}")
-    m2.metric("Staff cost saved a year", f"${saved:,.0f}")
-    m3.metric("Return on platform cost", f"{saved / cost:.1f}x" if cost else "–")
+            st.markdown(f"**{name}**  \n{side} side")
+            st.caption(job)
+    st.markdown("**Rules and the 271 decide coverage, booking and holds. Claude only reads notes, and only picks codes "
+                "from the master tables. People approve every authorization and claim.**")
+    st.caption(f"Master data source: {source}")
+    tbl = st.selectbox("Master table", data.TABLES)
+    st.dataframe(pd.DataFrame(tables[tbl]), hide_index=True, width="stretch")
