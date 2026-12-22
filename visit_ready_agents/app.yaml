@@ -1,0 +1,13 @@
+command: ["streamlit", "run", "app.py"]
+env:
+  # Master Delta tables: workspace.visit_ready.* (created by setup_master_data notebook)
+  - name: VR_CATALOG
+    value: workspace
+  - name: VR_SCHEMA
+    value: visit_ready
+  # SQL warehouse used to read the tables. Add it as an app resource with key "sql-warehouse".
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  # Optional: Anthropic key for Claude staff notes. Add it as a secret resource with key "anthropic-key".
+  - name: ANTHROPIC_API_KEY
+    valueFrom: anthropic-key

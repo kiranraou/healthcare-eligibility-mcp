@@ -1,0 +1,5 @@
+anthropic==1.11.0
+databricks-sdk==0.180.0
+databricks-sql-connector==4.11.0
+pandas>=2.0
+streamlit==1.65.0
