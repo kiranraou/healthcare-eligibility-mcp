@@ -1,0 +1,327 @@
+<meta charset="utf-8">
+<title>Visit Ready agents</title>
+<meta name="claude:search" content="A working demo of a clinic front office run by five browser agents. Pick a patient call, watch the agents exchange an X12 270/271 eligibility check, book an in-network doctor, queue prior authorization and turn the visit note into a coded claim. Approval queues, a schedule and the agent network file sit below. Healthcare revenue cycle, eligibility verification, prior auth, medical coding.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--mute:light-dark(#5b5f6b,#a4a7b6);--line:light-dark(#e2e4ea,#262838);--card:light-dark(#f6f7f9,#151726);--acc:light-dark(#1d2bd8,#8f99ff);--accbg:light-dark(#eceefe,#1c2050);--ok:light-dark(#0f7b3f,#5fd68f);--okbg:light-dark(#e7f5ec,#10291b);--warn:light-dark(#9a5a00,#f2b45a);--warnbg:light-dark(#fff4e0,#2e2210);--bad:light-dark(#b42318,#ff8a80);--badbg:light-dark(#fdecea,#33161a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:Spectral,Georgia,serif;font-weight:500;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.2vw,46px);max-width:22ch}
+h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:14px}
+h3{font-size:16px;margin:0 0 6px}
+p{margin:0 0 10px}
+a{color:var(--acc)}
+.top{border-bottom:1px solid var(--line)}
+.kicker{color:var(--mute);font-size:14px;margin-bottom:10px}
+.lede{color:var(--mute);max-width:70ch;margin-top:14px}
+.links{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;font-size:15px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px}
+.stat{background:var(--card);border-radius:12px;padding:12px 16px}
+.stat b{display:block;font-size:30px;font-weight:600;line-height:1.1}
+.stat span{color:var(--mute);font-size:14px}
+.stat.hot b{color:var(--acc)}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px;align-items:start}
+.card{background:var(--card);border-radius:14px;padding:18px}
+label{display:block;font-size:14px;font-weight:500;margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+textarea{min-height:110px;resize:vertical;line-height:1.45}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button{font:inherit;font-weight:600;font-size:15px;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--acc)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.full{width:100%;margin-top:16px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.step{background:var(--card);border-radius:14px;padding:16px 18px;border-left:4px solid var(--line)}
+.step.ok{border-left-color:var(--ok)}.step.warn{border-left-color:var(--warn)}.step.bad{border-left-color:var(--bad)}.step.info{border-left-color:var(--acc)}.step.idle{opacity:.6}
+.who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
+.n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accbg);color:var(--acc);font-weight:700;font-size:13px}
+.chip{font-size:13px;padding:2px 9px;border-radius:999px;background:var(--accbg);color:var(--acc);font-weight:500}
+.chip.payer{background:var(--warnbg);color:var(--warn)}
+.msg{font-size:15px}
+.ok-t{color:var(--ok)}.warn-t{color:var(--warn)}.bad-t{color:var(--bad)}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0}
+.kv div{background:var(--bg);border-radius:8px;padding:6px 10px}
+.kv small{display:block;color:var(--mute);font-size:13px}
+details{margin-top:8px}
+summary{cursor:pointer;color:var(--acc);font-weight:500;font-size:14px;min-height:32px;display:flex;align-items:center}
+pre{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:6px 0 0}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500}
+td.num,th.num{text-align:right;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:14px;margin:0}
+.toggle input{width:20px;height:20px;min-height:0}
+.queues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.item{background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.item .meta{color:var(--mute);font-size:14px}
+.badge{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px}
+.b-ok{background:var(--okbg);color:var(--ok)}.b-warn{background:var(--warnbg);color:var(--warn)}.b-bad{background:var(--badbg);color:var(--bad)}.b-info{background:var(--accbg);color:var(--acc)}
+.empty{color:var(--mute);background:var(--card);border-radius:12px;padding:14px 16px}
+.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.agent{background:var(--card);border-radius:12px;padding:14px}
+.agent p{font-size:14px;color:var(--mute);margin:6px 0 0}
+.flow{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.flow span{background:var(--accbg);color:var(--acc);border-radius:999px;padding:4px 12px;font-size:14px}
+.alt{background:var(--card)}
+.alt .card,.alt .agent,.alt .item,.alt .empty{background:var(--bg)}
+.foot{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:860px){.grid,.queues{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+
+<header class="band top">
+  <div class="wrap">
+    <div class="kicker">Visit Ready · agent network proof of concept · synthetic data</div>
+    <h1>A patient calls. Five agents get the visit covered, booked, coded and billed.</h1>
+    <p class="lede">The Eligibility Agent sends an X12 270 to the Health Plan Agent and reads the 271. The Scheduling Agent books an in-network doctor, the Prior Auth Agent queues what needs authorization, and after the visit the Coding &amp; Billing Agent turns the doctor's note into a claim. Staff approve every authorization and every claim.</p>
+    <div class="links"><a href="agent-network.json">Agent network file (agent-network.json)</a><a href="runtime.js">Browser runtime (runtime.js)</a><a href="#network">How the agents work</a></div>
+    <div class="stats" id="stats"></div>
+  </div>
+</header>
+
+<main>
+<section class="band" aria-labelledby="call-h">
+  <div class="wrap grid">
+    <form class="card" id="callForm" novalidate>
+      <h2 id="call-h">Patient call</h2>
+      <label for="scenario">Example call</label>
+      <select id="scenario"></select>
+      <label for="first">First name</label><input id="first" autocomplete="off">
+      <label for="last">Last name</label><input id="last" autocomplete="off">
+      <label for="member">Member ID (insurance card)</label><input id="member" autocomplete="off">
+      <label for="payer">Health plan (insurance card)</label><select id="payer"></select>
+      <label for="service">Service</label><select id="service"></select>
+      <label for="date">Preferred date</label><input id="date" type="date">
+      <button class="full" id="runBtn" type="submit">Run the agents</button>
+      <p class="kicker" style="margin:10px 0 0">Names, member IDs and plans are made up.</p>
+    </form>
+    <div>
+      <h2>What the agents did</h2>
+      <ol class="steps" id="steps"></ol>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" aria-labelledby="q-h">
+  <div class="wrap">
+    <h2 id="q-h">Staff approvals</h2>
+    <div class="queues">
+      <div><h3 id="authH">Authorization queue</h3><div id="authQ"></div></div>
+      <div><h3 id="claimH">Claims queue</h3><div id="claimQ"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="s-h">
+  <div class="wrap">
+    <h2 id="s-h">Schedule</h2>
+    <div id="sched"></div>
+  </div>
+</section>
+
+<section class="band alt" id="network" aria-labelledby="n-h">
+  <div class="wrap">
+    <h2 id="n-h">The agent network</h2>
+    <p class="lede" style="margin-top:0">Described in <a href="agent-network.json">agent-network.json</a> and run in your browser by <a href="runtime.js">runtime.js</a>. Rules and the 271 decide coverage, booking and holds. The language model only reads visit notes, and any code it returns that isn't in the master tables is dropped.</p>
+    <div class="flow" id="flow"></div>
+    <div class="agents" id="agents"></div>
+    <div class="card" style="margin-top:16px">
+      <h3>Language model settings</h3>
+      <p class="toggle"><input type="checkbox" id="useClaude"><label for="useClaude" style="margin:0">Use Claude to read visit notes</label></p>
+      <p class="kicker" id="llmNote" style="margin:6px 0 0">Checking whether Claude is available here...</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="band foot"><div class="wrap">Proof of concept with synthetic data. Simplified X12 5010 (270/271 and an 837P preview). Not medical, coding or billing advice.</div></footer>
+
+<script src="runtime.js"></script>
+<script>
+{
+const VR = window.VisitReady, M = VR.master, A = VR.agents;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = v => v == null ? "–" : "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const S = { booked: new Set(), bookings: [], auth: [], claims: [], j: null, nAppt: 200, nAuth: 70000 };
+let sample = null;
+
+// ---------- form
+$("scenario").innerHTML = VR.scenarios.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join("");
+$("payer").innerHTML = M.t.plans.map(p => `<option value="${esc(p.payer_id)}">${esc(p.payer)}</option>`).join("");
+$("service").innerHTML = M.t.cpt_codes.filter(c => c.bookable).map(c => `<option value="${esc(c.cpt)}">${esc(c.description)} (${esc(c.cpt)})</option>`).join("");
+const tomorrow = VR.addDaysISO(VR.today(), 1);
+$("date").min = VR.today();
+function fill() {
+  const s = VR.scenarios[+$("scenario").value];
+  $("first").value = s.first; $("last").value = s.last; $("member").value = s.member_id;
+  $("payer").value = s.payer_id; $("service").value = s.cpt; $("date").value = tomorrow;
+}
+$("scenario").addEventListener("change", fill);
+fill();
+
+$("callForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const r = { first: $("first").value.trim() || "UNKNOWN", last: $("last").value.trim() || "UNKNOWN", member_id: $("member").value.trim(),
+    payer_id: $("payer").value, cpt: $("service").value, service_date: $("date").value || tomorrow };
+  const el = A.eligibility(r);
+  const bk = A.schedule(r.cpt, el, r.service_date, S.booked);
+  let appt = null, pa = null;
+  if (bk.booked) {
+    S.nAppt += 1;
+    appt = { ...bk.appointment, appt_id: "A-" + S.nAppt, member_id: r.member_id, first: r.first.toUpperCase(), last: r.last.toUpperCase(),
+      patient: cap(r.first) + " " + cap(r.last), cpt: r.cpt, service: M.cpt[r.cpt].description, plan: el.plan.plan_name };
+    S.booked.add(`${appt.doctor_id}|${appt.date}|${appt.time}`); S.bookings.push(appt);
+    pa = A.priorAuth(appt, el);
+    if (pa) { pa.id = "AQ-" + String(S.auth.length + 1).padStart(3, "0"); S.auth.push(pa); }
+  }
+  S.j = { scenario: +$("scenario").value, el, bk, appt, pa, coding: null, claim: null };
+  renderAll();
+  $("steps").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+});
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+
+// ---------- timeline
+function renderSteps() {
+  const j = S.j;
+  if (!j) {
+    $("steps").innerHTML = [["Eligibility Agent ↔ Health Plan Agent", "Sends the X12 270 and reads the 271."], ["Scheduling Agent", "Books an in-network doctor from the 271."],
+      ["Prior Auth Agent", "Queues the service if authorization is required."], ["Coding & Billing Agent", "After the visit, codes the note and builds the claim."]]
+      .map(([a, t], i) => `<li class="step idle"><div class="who"><span class="n">${i + 1}</span><strong>${esc(a)}</strong></div><div class="msg">${esc(t)}</div></li>`).join("") +
+      `<li class="empty">Choose an example call on the left and press <strong>Run the agents</strong>.</li>`;
+    return;
+  }
+  const p = j.el.parsed, yn = v => v == null ? "–" : v ? "Yes" : "No";
+  const s1cls = !p.found || !p.active ? "bad" : p.covered === false ? "warn" : "ok";
+  const s1msg = !p.found ? `<span class="bad-t">Member not found:</span> ${esc(p.errors.join("; "))}` :
+    !p.active ? `<span class="bad-t">Coverage not active.</span> ${esc(p.plan_name)}, coverage ended ${esc(p.coverage_end)}.` :
+    `${esc(p.plan_name)}: <span class="${p.covered === false ? "warn-t" : "ok-t"}">${p.covered === false ? "service not covered" : "active and covered"}</span>${p.auth_required ? ", prior authorization required" : ""}.`;
+  const kv = p.found && p.active ? `<div class="kv">${[["Coverage", `${p.coverage_start} to ${p.coverage_end}`], ["In network", yn(p.in_network)], ["Prior auth", p.auth_required ? "Required" : "Not required"],
+    ["Deductible left", `${money(p.deductible_remaining)} of ${money(p.deductible)}`], ["Copay", money(p.copay)], ["Coinsurance", p.coinsurance_pct == null ? "–" : p.coinsurance_pct + "%"]]
+    .map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join("")}</div>` : "";
+  let h = `<li class="step ${s1cls}"><div class="who"><span class="n">1</span><strong>Eligibility Agent</strong><span class="chip">clinic</span>→<strong>Health Plan Agent</strong><span class="chip payer">payer</span></div>
+    <div class="msg">${s1msg}</div>${kv}
+    <details><summary>X12 270 sent</summary><pre>${esc(j.el.x270)}</pre></details><details><summary>X12 271 received</summary><pre>${esc(j.el.x271)}</pre></details></li>`;
+  const a = j.appt;
+  h += `<li class="step ${j.bk.booked ? "ok" : "warn"}"><div class="who"><span class="n">2</span><strong>Scheduling Agent</strong></div><div class="msg">${j.bk.booked ?
+    `<span class="ok-t">Booked ${esc(a.appt_id)}:</span> ${esc(a.doctor)} (${esc(a.specialty)}), ${esc(a.date)} at ${esc(a.time)}. ${esc(j.bk.reason)}` : esc(j.bk.reason)}</div></li>`;
+  h += `<li class="step ${j.pa ? "info" : j.bk.booked ? "ok" : "idle"}"><div class="who"><span class="n">3</span><strong>Prior Auth Agent</strong></div><div class="msg">${j.pa ?
+    `Added <strong>${esc(j.pa.id)}</strong> to the authorization queue for ${esc(j.pa.payer)}. Documents to attach: ${esc(j.pa.documents.join("; "))}.` :
+    j.bk.booked ? "No authorization needed for this service." : "Nothing to do: no appointment."}</div></li>`;
+  if (a) {
+    const note = VR.scenarios[j.scenario].note;
+    h += `<li class="step ${j.claim ? (A.claimHold(j.claim, S.auth) ? "warn" : "ok") : "info"}"><div class="who"><span class="n">4</span><strong>Coding &amp; Billing Agent</strong><span class="chip">after the visit</span></div>
+      <label for="note">Doctor's visit note (made up, you can edit it)</label><textarea id="note">${esc(j.noteText ?? note)}</textarea>
+      <div class="row"><button type="button" id="codeBtn">Code the note and build the claim</button><span class="kicker" style="margin:0" id="codeStatus">${esc(useLLM() ? "Claude will read the note." : "Keyword rules will read the note.")}</span></div>
+      <div id="codeOut">${j.coding ? codingHTML(j) : ""}</div></li>`;
+  }
+  $("steps").innerHTML = h;
+  if (a) {
+    $("note").addEventListener("input", e => { j.noteText = e.target.value; });
+    $("codeBtn").addEventListener("click", codeNote);
+  }
+}
+
+function codingHTML(j) {
+  const c = j.coding, cl = j.claim, hold = A.claimHold(cl, S.auth);
+  return `<p class="kicker" style="margin:12px 0 4px">${esc(c.source)}</p>${c.warnings.map(w => `<p class="warn-t" style="font-size:14px">${esc(w)}</p>`).join("")}
+    <div class="tw"><table class="stack"><thead><tr><th>ICD-10</th><th>Diagnosis</th><th>Evidence in the note</th></tr></thead><tbody>${c.diagnoses.map(d =>
+      `<tr><td><strong>${esc(d.code)}</strong></td><td>${esc(M.icd[d.code].description)}</td><td>${esc(d.evidence)}</td></tr>`).join("") || `<tr><td colspan="3">No diagnosis found.</td></tr>`}</tbody></table></div>
+    <div class="tw"><table class="stack"><thead><tr><th>CPT</th><th>Service</th><th class="num">Charge</th><th class="num">Patient</th><th class="num">Plan</th></tr></thead><tbody>${cl.lines.map(l =>
+      `<tr><td><strong>${esc(l.cpt)}</strong></td><td>${esc(l.description)}</td><td class="num">${money(l.charge)}</td><td class="num">${money(l.patient)}</td><td class="num">${money(l.plan_pays)}</td></tr>`).join("")}</tbody></table></div>
+    <p style="margin-top:10px"><strong>${esc(cl.claim_id)}</strong>: total ${money(cl.total_charge)}, patient owes ${money(cl.patient_total)}. ${hold ?
+      `<span class="badge b-warn">On hold</span> ${esc(hold)}` : `<span class="badge b-ok">Ready for review</span> in the claims queue.`}</p>${cl.notes.map(n => `<p class="kicker">${esc(n)}</p>`).join("")}`;
+}
+
+async function codeNote() {
+  const j = S.j, note = $("note").value, cpt = j.appt.cpt, btn = $("codeBtn");
+  btn.disabled = true; $("codeStatus").textContent = useLLM() ? "Claude is reading the note..." : "Reading the note...";
+  let coding;
+  if (useLLM()) {
+    try { coding = A.validateCoding(await sample.json(A.codingPrompt(note, cpt), { modelTier: "default" }), cpt); }
+    catch (err) { coding = A.codeWithRules(note, cpt); coding.warnings.push(`Claude was unavailable (${err && err.code || "error"}); keyword rules were used instead.`); }
+  } else coding = A.codeWithRules(note, cpt);
+  const claim = A.buildClaim(j.appt, coding, j.el);
+  S.claims = S.claims.filter(c => c.appt_id !== claim.appt_id).concat(claim);
+  j.coding = coding; j.claim = claim; j.noteText = note;
+  renderAll();
+}
+
+// ---------- queues
+function renderQueues() {
+  const pend = S.auth.filter(a => a.status === "Pending approval").length;
+  $("authH").textContent = `Authorization queue (${pend} waiting)`;
+  $("authQ").innerHTML = S.auth.length ? S.auth.map(a => `<div class="item"><div><strong>${esc(a.id)} · ${esc(a.patient)}</strong> <span class="badge ${a.status === "Approved" ? "b-ok" : a.status === "Pending approval" ? "b-warn" : "b-bad"}">${esc(a.status)}</span></div>
+    <div>${esc(a.service)} (${esc(a.cpt)})</div><div class="meta">${esc(a.payer)} · visit ${esc(a.visit_date)} · send by ${esc(a.send_by)}${a.auth_number ? ` · auth number ${esc(a.auth_number)}` : ""}</div>
+    <div class="meta">Attach: ${esc(a.documents.join("; "))}</div>${a.status === "Pending approval" ? `<div class="row"><button type="button" data-ok="${esc(a.id)}">Approve and send</button><button type="button" class="ghost" data-no="${esc(a.id)}">Reject</button></div>` : ""}</div>`).join("")
+    : `<div class="empty">Nothing waiting. Run the knee MRI call to see one arrive.</div>`;
+  const open = S.claims.filter(c => c.status !== "Submitted").length;
+  $("claimH").textContent = `Claims queue (${open} to review)`;
+  $("claimQ").innerHTML = S.claims.length ? S.claims.map(c => {
+    const au = S.auth.find(a => a.appt_id === c.appt_id && a.status === "Approved"); c.auth_number = au ? au.auth_number : "";
+    const hold = A.claimHold(c, S.auth), done = c.status === "Submitted";
+    return `<div class="item"><div><strong>${esc(c.claim_id)} · ${esc(cap(c.first))} ${esc(cap(c.last))}</strong> <span class="badge ${done ? "b-info" : hold ? "b-warn" : "b-ok"}">${done ? "Submitted" : hold ? "On hold" : "Ready to submit"}</span></div>
+      <div class="meta">${esc(c.payer)} · diagnoses ${esc(c.diagnoses.map(d => d.code).join(", ") || "none")} · services ${esc(c.lines.map(l => l.cpt).join(", "))}</div>
+      <div class="meta">Total ${money(c.total_charge)} · patient ${money(c.patient_total)}${hold && !done ? ` · ${esc(hold)}` : ""}</div>
+      <details><summary>837P claim preview</summary><pre>${esc(VR.x12.build837(c, +c.claim_id.slice(3)))}</pre></details>
+      ${done ? "" : `<div class="row"><button type="button" data-sub="${esc(c.claim_id)}" ${hold ? "disabled" : ""}>Approve and submit</button></div>`}</div>`;
+  }).join("") : `<div class="empty">No claims yet. Book a visit, then use step 4 to code the note.</div>`;
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("button[data-ok],button[data-no],button[data-sub]"); if (!t) return;
+  if (t.dataset.ok) { const a = S.auth.find(x => x.id === t.dataset.ok); S.nAuth += 1; a.status = "Approved"; a.auth_number = "PA-" + S.nAuth;
+    const b = S.bookings.find(x => x.appt_id === a.appt_id); if (b) b.status = "Booked, authorization approved"; }
+  if (t.dataset.no) { const a = S.auth.find(x => x.id === t.dataset.no); a.status = "Rejected by staff"; }
+  if (t.dataset.sub) { const c = S.claims.find(x => x.claim_id === t.dataset.sub); c.status = "Submitted"; }
+  renderAll();
+});
+
+function renderSched() {
+  $("sched").innerHTML = S.bookings.length ? `<div class="tw"><table class="stack"><thead><tr><th>Visit</th><th>Date</th><th>Time</th><th>Patient</th><th>Service</th><th>Doctor</th><th>Status</th></tr></thead><tbody>${
+    [...S.bookings].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).map(b => `<tr><td>${esc(b.appt_id)}</td><td>${esc(b.date)}</td><td>${esc(b.time)}</td><td>${esc(b.patient)}</td><td>${esc(b.service)}</td><td>${esc(b.doctor)}</td><td>${esc(b.status)}</td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="empty">No visits booked yet.</div>`;
+}
+
+function renderStats() {
+  const st = [["Visits booked", S.bookings.length], ["Authorizations waiting", S.auth.filter(a => a.status === "Pending approval").length],
+    ["Claims to review", S.claims.filter(c => c.status !== "Submitted").length], ["Claims submitted", S.claims.filter(c => c.status === "Submitted").length]];
+  $("stats").innerHTML = st.map(([k, v]) => `<div class="stat${v ? " hot" : ""}"><b>${v}</b><span>${esc(k)}</span></div>`).join("");
+}
+
+function renderAll() { renderStats(); renderSteps(); renderQueues(); renderSched(); }
+
+// ---------- agent network
+const fallbackAgents = [["Eligibility Agent", "clinic", "Builds the X12 270, sends it to the health plan and reads the 271."], ["Health Plan Agent", "payer", "Answers a 270 with a 271."],
+  ["Scheduling Agent", "clinic", "Books the earliest in-network doctor."], ["Prior Auth Agent", "clinic", "Queues services that need authorization."], ["Coding & Billing Agent", "clinic", "Codes the visit note and builds the claim."]];
+function renderNetwork(net) {
+  const ag = net ? net.agents.map(a => [a.name, a.side, a.role + (a.human_approval ? " " + a.human_approval + "." : "")]) : fallbackAgents;
+  $("agents").innerHTML = ag.map(([n, s, r]) => `<div class="agent"><div class="who"><strong>${esc(n)}</strong><span class="chip${s === "payer" ? " payer" : ""}">${esc(s)}</span></div><p>${esc(r)}</p></div>`).join("");
+  $("flow").innerHTML = ["Patient call", "270 → 271", "Book doctor", "Queue prior auth", "Code the note", "Claim + 837P", "Staff approve"].map(x => `<span>${esc(x)}</span>`).join("");
+}
+renderNetwork(null);
+fetch("agent-network.json").then(r => r.ok ? r.json() : null).then(n => n && renderNetwork(n)).catch(() => {});
+
+// ---------- language model
+const useLLM = () => !!sample && $("useClaude").checked;
+$("useClaude").disabled = true;
+$("useClaude").addEventListener("change", () => { const s = $("codeStatus"); if (s) s.textContent = useLLM() ? "Claude will read the note." : "Keyword rules will read the note."; });
+(async () => {
+  try { sample = window.claude && window.claude.use ? await window.claude.use("sample") : null; } catch (e) { sample = null; }
+  if (sample) { $("useClaude").disabled = false; $("useClaude").checked = true; $("llmNote").textContent = "Claude is available through claude.ai on this page. It is asked to pick codes only from the master tables, and the runtime checks every code it returns. The hackathon build lets each user bring their own model and key."; }
+  else $("llmNote").textContent = "Claude isn't available in this view, so keyword rules read the notes. The hackathon build lets each user bring their own model and key.";
+  const s = $("codeStatus"); if (s) s.textContent = useLLM() ? "Claude will read the note." : "Keyword rules will read the note.";
+})();
+
+renderAll();
+}
+</script>

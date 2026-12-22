@@ -1,0 +1,75 @@
+{
+  "name": "Visit Ready",
+  "version": "0.1.0-poc",
+  "description": "An agent network for a clinic front office: checks insurance with an X12 270/271 exchange, books an in-network doctor, queues services that need prior authorization, and turns the visit note into a coded claim. People approve every authorization and every claim. Synthetic data only.",
+  "status": "Proof of concept, modeled on the open agentic web specification (agent network file + browser runtime + interface + LLM settings). The hackathon build will use the specification's exact file format.",
+  "runtime": "runtime.js",
+  "interface": "index.html",
+  "license": "Apache-2.0",
+  "llm": {
+    "used_by": ["coding_billing"],
+    "purpose": "Read the doctor's visit note and choose ICD-10 and CPT codes from the master code tables.",
+    "providers": ["Claude through claude.ai (this demo)", "Bring your own key (hackathon build)"],
+    "optional": true,
+    "fallback": "Keyword rules against the master code tables"
+  },
+  "agents": [
+    {
+      "id": "eligibility",
+      "name": "Eligibility Agent",
+      "side": "clinic",
+      "role": "Builds an X12 270 eligibility request for the patient's plan and service, sends it to the Health Plan Agent and parses the X12 271 reply.",
+      "tools": ["build_270", "send_to_health_plan", "parse_271"],
+      "talks_to": ["health_plan"]
+    },
+    {
+      "id": "health_plan",
+      "name": "Health Plan Agent",
+      "side": "payer",
+      "role": "Answers a 270 with a 271: member found, coverage dates, active or not, service covered, in network, deductible, copay, coinsurance and the prior-auth flag (EB11).",
+      "tools": ["receive_270", "build_271"],
+      "callable_by_other_sites": {
+        "transport": "window.postMessage",
+        "request": { "type": "x12-270", "body": "X12 270 text" },
+        "response": { "type": "x12-271", "body": "X12 271 text" }
+      }
+    },
+    {
+      "id": "scheduling",
+      "name": "Scheduling Agent",
+      "side": "clinic",
+      "role": "Books the earliest in-network doctor of the right specialty. Books nothing when the member isn't found, coverage isn't active or the service isn't covered. Waits for the plan's prior-auth decision time when authorization is required.",
+      "tools": ["find_in_network_doctors", "book_slot"],
+      "reads": ["271 result", "doctors"]
+    },
+    {
+      "id": "prior_auth",
+      "name": "Prior Auth Agent",
+      "side": "clinic",
+      "role": "Adds every service that needs authorization to the authorization queue with the documents the plan requires.",
+      "tools": ["queue_authorization"],
+      "human_approval": "Staff approve and send each request"
+    },
+    {
+      "id": "coding_billing",
+      "name": "Coding & Billing Agent",
+      "side": "clinic",
+      "role": "Reads the visit note, picks ICD-10 and CPT codes only from the master tables, works out the patient and plan amounts from the 271 and builds the claim with an 837P preview. Holds the claim until any required authorization is approved.",
+      "tools": ["code_note", "build_claim", "build_837p"],
+      "uses_llm": true,
+      "human_approval": "Staff approve and submit each claim"
+    }
+  ],
+  "flow": [
+    "Patient calls -> Eligibility Agent sends 270 -> Health Plan Agent returns 271",
+    "Scheduling Agent books from the 271 (or explains why not)",
+    "Prior Auth Agent queues the service if the 271 says authorization is required",
+    "After the visit, Coding & Billing Agent codes the note and builds the claim",
+    "Staff approve authorizations and claims"
+  ],
+  "data": {
+    "kind": "synthetic",
+    "tables": ["plans", "members", "benefits", "doctors", "cpt_codes", "icd10_codes", "pa_documents"],
+    "x12": "Simplified 5010 subset: 270/271 (005010X279A1) and 837P preview (005010X222A1)"
+  }
+}
