@@ -17,9 +17,23 @@ st.set_page_config(page_title="Visit Ready", page_icon="🩺", layout="wide")
 
 st.markdown("""
 <style>
-h1, h2, h3 {letter-spacing: -0.01em}
-[data-testid="stMetricValue"] {font-size: 2.6rem; font-weight: 800}
-.vr-note {color: #6b6b6b; font-size: 0.9rem}
+h1, h2, h3 {letter-spacing: -0.015em; color: #10233F}
+.block-container {padding-top: 2.2rem; max-width: 1320px}
+.vr-band {background: linear-gradient(120deg, #0B2545 0%, #13406E 100%); color: #FFFFFF; border-radius: 14px;
+  padding: 26px 30px 24px; margin-bottom: 18px}
+.vr-band .vr-eyebrow {font-size: 0.8rem; font-weight: 600; color: #9CC3EA; letter-spacing: 0.06em}
+.vr-band h1 {color: #FFFFFF; font-size: 2.1rem; font-weight: 700; margin: 6px 0 8px; padding: 0; line-height: 1.15}
+.vr-band p {color: #D6E4F2; font-size: 1.02rem; margin: 0; max-width: 64rem}
+.vr-band .vr-tag {display: inline-block; margin-top: 14px; padding: 3px 10px; border-radius: 999px;
+  background: rgba(255,255,255,0.12); color: #E6EFF8; font-size: 0.8rem}
+[data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #DCE3EC; border-left: 4px solid #1F5C99;
+  border-radius: 10px; padding: 14px 18px}
+[data-testid="stMetricValue"] {font-size: 2.3rem; font-weight: 700; color: #10233F}
+[data-testid="stMetricLabel"] p {font-size: 0.9rem; color: #52637A}
+.st-key-metrics [data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"] {border-left-color: #067647}
+.st-key-metrics [data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] {border-left-color: #B54708}
+.st-key-metrics [data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"] {border-left-color: #B42318}
+.stTabs [data-baseweb="tab"] {font-weight: 600}
 </style>
 """, unsafe_allow_html=True)
 
@@ -88,14 +102,18 @@ with st.sidebar:
     st.caption("Synthetic patients, plans and prices. Not medical or billing advice.")
 
 # ---- Header ----
-st.caption("VISIT READY CLINIC · DEMO")
-st.title("Every booked visit, cleared before the patient arrives")
-st.write("Patients book with the clinic. Before each visit, three agents check the patient's plan with the health "
-         "plan, start prior authorizations in time and flag high costs, so the front desk only works the visits "
-         "that need a person.")
+st.markdown("""
+<div class="vr-band">
+  <div class="vr-eyebrow">VISIT READY CLINIC · PRE-VISIT CLEARANCE</div>
+  <h1>Every booked visit, cleared before the patient arrives</h1>
+  <p>Patients book with the clinic. Before each visit, three agents check the patient's plan with the health plan,
+  start prior authorizations in time and flag high costs, so the front desk only works the visits that need a person.</p>
+  <span class="vr-tag">Demo · synthetic patients and plans</span>
+</div>
+""", unsafe_allow_html=True)
 
 s = core.summary(S, window)
-cols = st.columns(4)
+cols = st.container(key="metrics").columns(4)
 cols[0].metric(f"Visits · {s['window'].lower()}", s["visits"])
 cols[1].metric("Ready", s["ready"])
 cols[2].metric("Waiting on the plan", s["waiting"])
@@ -144,8 +162,9 @@ with tab_queue:
         } for c in rows])
 
         def color(v):
-            return {"Needs a person": "color:#e4002b;font-weight:700", "Waiting": "color:#6b6b6b;font-weight:700",
-                    "Ready": "font-weight:700"}.get(v, "")
+            return {"Needs a person": "color:#B42318;background-color:#FEF3F2;font-weight:600",
+                    "Waiting": "color:#B54708;background-color:#FFFAEB;font-weight:600",
+                    "Ready": "color:#067647;background-color:#ECFDF3;font-weight:600"}.get(v, "")
 
         st.dataframe(df.style.map(color, subset=["Status"]), hide_index=True, width="stretch",
                      column_config={"Next step": st.column_config.TextColumn(width="large")})
@@ -197,7 +216,7 @@ with tab_pa:
                 right.write("Next: peer-to-peer review or appeal, or reschedule.")
             for x in c["codes"]:
                 if x["code"].startswith("PA"):
-                    st.markdown(f":red[**{x['code']}**] {x['nextStep']}")
+                    st.markdown(f":orange-badge[{x['code']}] {x['nextStep']}")
 
 # ---- Ask the agents ----
 PRESETS = [

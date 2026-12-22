@@ -2,4 +2,23 @@
 gatherUsageStats = false
 
 [theme]
-primaryColor = "#e4002b"
+base = "light"
+primaryColor = "#1F5C99"
+backgroundColor = "#F5F7FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1D2B3A"
+linkColor = "#1F5C99"
+borderColor = "#DCE3EC"
+showWidgetBorder = true
+baseRadius = "8px"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFontWeights = [700, 650, 600]
+dataframeHeaderBackgroundColor = "#EEF2F7"
+chartCategoricalColors = ["#1F5C99", "#0E9384", "#98A2B3"]
+
+[theme.sidebar]
+backgroundColor = "#0B2545"
+secondaryBackgroundColor = "#13355E"
+textColor = "#E6EEF7"
+primaryColor = "#7CB4EA"
+borderColor = "#24466F"
