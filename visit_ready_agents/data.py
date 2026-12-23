@@ -1,4 +1,4 @@
-"""Master data for Visit Ready. All synthetic: no real patients, members, payers or doctors.
+"""Master data for CareFlow AI. All synthetic: no real patients, members, payers or doctors.
 
 Eight Delta tables in Databricks (created by the setup notebook), read by the app through a SQL warehouse.
 If they can't be reached, the app builds the same rows in memory, so the demo always runs.

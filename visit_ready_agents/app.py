@@ -1,4 +1,4 @@
-"""Visit Ready: appointment to claim, with six agents. Streamlit app for Databricks Apps.
+"""CareFlow AI: agentic revenue cycle, appointment to claim, with six agents. Streamlit app for Databricks Apps.
 
 Tabs: Overview · 1 Book visit · 2 Check insurance · 3 Fix problems · 4 Visit & bill · The agents
 Run locally with:  streamlit run app.py   (uses the built-in synthetic master data)
@@ -18,16 +18,14 @@ import hero
 import x12
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-st.set_page_config(page_title="Visit Ready", page_icon="🩺", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="CareFlow AI", page_icon="🩺", layout="wide", initial_sidebar_state="collapsed")
 st.markdown("""
 <style>
 .block-container {padding-top: 1.6rem; max-width: 1280px}
 [data-testid="stSidebarCollapsedControl"] {display: none}
 .eyebrow {color: #1557B0; font-weight: 600; font-size: .85rem; letter-spacing: .02em}
-.title {font-size: 2.5rem; font-weight: 700; line-height: 1.08; margin: .2rem 0 .6rem; color: #14213D}
+.title {font-size: 2.9rem; letter-spacing: -.02em; font-weight: 700; line-height: 1.08; margin: .2rem 0 .6rem; color: #14213D}
 .sub {font-size: 1.08rem; color: #4A5568; max-width: 36rem; margin-bottom: .9rem}
-.chips span {display: inline-block; background: #EAF2FD; color: #1557B0; border-radius: 999px; padding: 4px 12px;
-  margin: 0 6px 6px 0; font-size: .9rem; font-weight: 500}
 [data-testid="stMetric"] {background: #F3F6FA; border-radius: 12px; padding: 12px 16px}
 [data-testid="stMetricValue"] {font-weight: 700}
 .stTabs [data-baseweb="tab-list"] {gap: 6px; border-bottom: 1px solid #E3E8EF}
@@ -105,12 +103,11 @@ def plain(status: str) -> str:
 # ---------------------------------------------------------------- header
 left, right = st.columns([1.15, 1], gap="large", vertical_alignment="center")
 with left:
-    st.markdown('<div class="eyebrow">AI agents for the clinic front office · demo with made-up data</div>'
-                '<div class="title">Visit Ready</div>'
-                '<div class="sub">Six AI agents take a patient from booking to a paid claim: they check insurance, fix '
-                'rejections, queue approvals and bill the visit. Staff approve every important step.</div>'
-                '<div class="chips"><span>1 Book</span><span>2 Check insurance</span><span>3 Fix problems</span>'
-                '<span>4 Visit &amp; bill</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">Agentic AI for the revenue cycle · demo with made-up data</div>'
+                '<div class="title">CareFlow <span style="color:#1557B0">AI</span></div>'
+                '<div class="sub">A team of six AI agents takes every patient from booking to a paid claim: they check '
+                'insurance, fix rejections, queue approvals and bill the visit. Staff approve every important step.</div>',
+                unsafe_allow_html=True)
 with right:
     photo = os.path.join(HERE, "hero.jpg")
     if os.path.exists(photo):
@@ -132,22 +129,6 @@ t_over, t_book, t_check, t_fix, t_bill, t_agents = st.tabs(
 
 # ---------------------------------------------------------------- overview
 with t_over:
-    steps = [
-        ("1", "Book visit", "Scheduling Agent", "Finds the first free in-network doctor for the patient's plan.", "Help desk"),
-        ("2", "Check insurance", "Eligibility Agent + Health Plan Agent", "Every night, sends one insurance check file (X12 270) per insurer "
-         "for visits in the next 7 days and reads the reply (271).", "Automatic"),
-        ("3", "Fix problems", "Triage Agent + Prior Auth Agent", "Sorts each rejection: fixes typos, lists calls for the front desk, "
-         "flags portal checks, and queues prior authorizations.", "RCM team approves"),
-        ("4", "Visit & bill", "Coding & Billing Agent", "Reads the doctor's note or ambient-listening transcript, picks the codes "
-         "and builds the claim.", "Biller approves"),
-    ]
-    cols = st.columns(4)
-    for col, (n, name, agent, does, who) in zip(cols, steps):
-        with col.container(border=True, height="stretch"):
-            st.markdown(f"**Step {n} · {name}**")
-            st.caption(agent)
-            st.write(does)
-            st.markdown(f":blue-badge[{who}]")
     st.markdown("#### Try it in 2 minutes")
     st.markdown(
         "1. Open **2 · Check insurance** and press **Run tonight's insurance check**.\n"

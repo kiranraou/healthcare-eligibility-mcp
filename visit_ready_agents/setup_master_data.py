@@ -1,6 +1,6 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Visit Ready: master data, a 20,000-patient eligibility batch, and the agent flow
+# MAGIC # CareFlow AI: master data, a 20,000-patient eligibility batch, and the agent flow
 # MAGIC 1. Creates the master Delta tables in `workspace.visit_ready` (plans, payer roster, clinic registrations, benefits, doctors, codes).
 # MAGIC 2. Runs a **20,000-visit X12 270/271 batch** and writes `eligibility_results` and `rcm_work_queue` tables.
 # MAGIC 3. Lets the Streamlit app read the tables.

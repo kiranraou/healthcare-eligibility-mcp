@@ -1,4 +1,4 @@
-# Visit Ready agents: appointment to claim
+# CareFlow AI: agentic revenue cycle, appointment to claim
 
 A Streamlit app for **Databricks Apps** that follows a clinic's real revenue cycle, with six agents:
 
@@ -22,7 +22,7 @@ All data is synthetic. The X12 is a simplified 5010 subset (real segment order a
 |---|---|
 | `app.py` | Streamlit app in six short tabs: Overview, 1 Book visit, 2 Check insurance, 3 Fix problems (RCM queue + prior auth), 4 Visit & bill, The agents |
 | `hero.py` | Original header illustration drawn in code (free to use). Put a licensed photo named `hero.jpg` next to `app.py` to show that instead |
-| `docs/Visit_Ready_Handbook.pdf` | User handbook with screenshots: setup, each tab, 5-minute demo script, FAQ, glossary |
+| `docs/CareFlow_AI_Handbook.pdf` | User handbook with screenshots: setup, each tab, 5-minute demo script, FAQ, glossary |
 | `agents.py` | The six agents |
 | `x12.py` | Batch 270 and 271 build/parse, AAA reason codes, 837P preview |
 | `data.py` | Master data (payer roster and clinic registrations kept separate), visit notes, Delta loaders |
@@ -41,7 +41,7 @@ Without the tables or the warehouse the app still runs on the built-in copy of t
 
 ## Demo script (5 minutes)
 
-1. **Overview**: the four steps and who approves each.
+1. **Overview**: the header, the four counters and the 2-minute guide.
 2. **2 · Check insurance**: press **Run tonight's insurance check**. One 270 file goes to each insurer; the counters show Covered, Rejected, Coverage ended, Not covered. The X12 files are under *Technical view*.
 3. **3 · Fix problems**: *Agent can fix* lists typos found by comparing with the registration record (Priya Niar name, James Carter birth date, Kenji Sato member ID). **Approve fix** resends a real-time 270 and the patient turns verified. Elena Rossi is under *Check insurer portal*; Lena Fischer (coverage ended) under *Front desk to call*. Under *Prior authorization*, approve Daniel Okafor's knee MRI.
 4. **4 · Visit & bill**: pick Maria Santos, press **Visit done**: M17.11 + I10, 99214 + 20610, patient pays $145. **Submit claim**. The MRI claim waits until its authorization is approved.

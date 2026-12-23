@@ -1,4 +1,4 @@
-"""Visit Ready agents: appointment to claim, the way a clinic's revenue cycle actually runs.
+"""CareFlow AI agents: appointment to claim, the way a clinic's revenue cycle actually runs.
 
 Step 1  Scheduling Agent        help desk books the visit (in-network doctor for the plan on file)
 Step 2  Eligibility Agent       each night, one X12 270 batch per payer for visits in the next 7 days

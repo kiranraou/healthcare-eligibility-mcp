@@ -1,4 +1,4 @@
-"""Original header illustration for Visit Ready (drawn in code, free to use): a medical cross built from a network
+"""Original header illustration for CareFlow AI (drawn in code, free to use): a medical cross built from a network
 of connected nodes, with circuit traces flowing to the right. If a licensed photo named hero.jpg sits next to
 app.py, the app shows that instead."""
 
