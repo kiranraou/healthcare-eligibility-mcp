@@ -3,7 +3,8 @@
 # MAGIC # CareFlow AI: master data, a 20,000-patient eligibility batch, and the agent flow
 # MAGIC 1. Creates the master Delta tables in `workspace.visit_ready` (plans, payer roster, clinic registrations, benefits, doctors, codes).
 # MAGIC 2. Runs a **20,000-visit X12 270/271 batch** and writes `eligibility_results` and `rcm_work_queue` tables.
-# MAGIC 3. Lets the Streamlit app read the tables.
+# MAGIC 3. Creates the app's write-back tables and loads this week's **appointments**.
+# MAGIC 4. Lets the Streamlit app read and write the tables.
 # MAGIC
 # MAGIC All data is synthetic. Run the cells in order.
 
@@ -11,7 +12,7 @@
 
 import os, sys
 sys.path.insert(0, os.getcwd())  # this notebook sits next to data.py, x12.py and agents.py
-import data, agents, x12
+import data, agents, x12, store
 from datetime import date
 from collections import Counter
 from pyspark.sql import functions as F
@@ -78,7 +79,35 @@ print(f"Front desk calls: {sum(i['route'] == agents.ROUTE_DESK for i in queue)} 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Let the app read these tables
+# MAGIC ## App tables: appointments and write-back
+# MAGIC The app saves everything it does into these Delta tables and reads them back when it opens:
+# MAGIC `appointments`, `eligibility_checks`, `work_queue_items`, `prior_auth_requests`, `claims`, `x12_files`, `agent_actions` (audit log).
+# MAGIC This cell creates them and loads the demo appointments for the next 10 days (re-run it to refresh the dates).
+
+# COMMAND ----------
+
+for statement in store.ddl(CATALOG, SCHEMA):
+    spark.sql(statement)
+
+appointments = agents.generate_week(agents.Master(data.seed(TODAY)), TODAY)
+for t in store.RESETTABLE:  # start the app tables clean; the agent_actions audit log is kept
+    spark.sql(f"DELETE FROM {CATALOG}.{SCHEMA}.{t}")
+rows = [store.appointment_row(a) for a in appointments]
+per = 250 // len(store.SCHEMA["appointments"][1])
+for i in range(0, len(rows), per):
+    part = rows[i:i + per]
+    spark.sql(store.upsert_sql(f"{CATALOG}.{SCHEMA}.appointments", "appointments", len(part)), args=store.upsert_params("appointments", part))
+spark.sql(store.upsert_sql(f"{CATALOG}.{SCHEMA}.agent_actions", "agent_actions", 1),
+          args=store.upsert_params("agent_actions", [store.action_row("Setup notebook", "Loaded demo appointments", detail=f"{len(rows)} visits")]))
+
+for t in store.APP_TABLES:
+    print(f"{t:<20} {spark.table(f'{CATALOG}.{SCHEMA}.{t}').count():>4} rows")
+display(spark.table(f"{CATALOG}.{SCHEMA}.appointments").orderBy("visit_date", "visit_time").limit(20))
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Let the app read and write these tables
 # MAGIC Paste the app's service principal ID (app page → Authorization) and run the next cell.
 
 # COMMAND ----------
@@ -86,7 +115,7 @@ print(f"Front desk calls: {sum(i['route'] == agents.ROUTE_DESK for i in queue)} 
 APP_SP = ""  # e.g. "1234abcd-...": the app's service principal application ID
 if APP_SP:
     spark.sql(f"GRANT USE CATALOG ON CATALOG {CATALOG} TO `{APP_SP}`")
-    spark.sql(f"GRANT USE SCHEMA, SELECT ON SCHEMA {CATALOG}.{SCHEMA} TO `{APP_SP}`")
-    print("Granted read access to", APP_SP)
+    spark.sql(f"GRANT USE SCHEMA, SELECT, MODIFY ON SCHEMA {CATALOG}.{SCHEMA} TO `{APP_SP}`")
+    print("Granted read and write access to", APP_SP)
 else:
     print("Set APP_SP first")

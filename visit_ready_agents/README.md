@@ -25,18 +25,19 @@ All data is synthetic. The X12 is a simplified 5010 subset (real segment order a
 | `docs/CareFlow_AI_Solution_Overview.md` (+ `.pdf`, `careflow_swimlane.png`) | Solution overview for BAs, POs and directors: tables, agents, flow, swim lane, results, savings estimate |
 | `docs/CareFlow_AI_Handbook.pdf` | User handbook with screenshots: setup, each tab, 5-minute demo script, FAQ, glossary |
 | `agents.py` | The six agents |
+| `store.py` | Write-back to Delta: saves appointments, insurance checks, X12 files, work items, prior auths, claims and an `agent_actions` audit log, and reloads them when the app opens |
 | `x12.py` | Batch 270 and 271 build/parse, AAA reason codes, 837P preview |
 | `data.py` | Master data (payer roster and clinic registrations kept separate), visit notes, Delta loaders |
 | `setup_master_data.py` | Databricks notebook: master tables, 20,000-visit batch, results and work-queue tables |
 | `app.yaml`, `requirements.txt`, `.streamlit/config.toml` | Databricks App settings |
-| `tests/test_agents.py` | 13 unit tests |
+| `tests/` | 19 unit tests (agents, X12, write-back) |
 
 ## Run it on Databricks Free Edition
 
 1. **Pull** the latest code into your workspace Git folder (branch `claude/lucid-babbage-tsl3eo`).
-2. Open `visit_ready_agents/setup_master_data.py` as a notebook and **Run all**. It writes the master tables into `workspace.visit_ready` (`plans`, `members`, `patients`, `benefits`, `doctors`, `cpt_codes`, `icd10_codes`, `pa_documents`), runs the 20,000-visit batch and saves `eligibility_results` and `rcm_work_queue`.
+2. Open `visit_ready_agents/setup_master_data.py` as a notebook and **Run all**. It writes the master tables into `workspace.visit_ready` (`plans`, `members`, `patients`, `benefits`, `doctors`, `cpt_codes`, `icd10_codes`, `pa_documents`), runs the 20,000-visit batch and saves `eligibility_results` and `rcm_work_queue`, then creates the 7 app tables (`appointments`, `eligibility_checks`, `x12_files`, `work_queue_items`, `prior_auth_requests`, `claims`, `agent_actions`) and loads this week's appointments.
 3. **Compute → Apps → your app → Deploy** from the `visit_ready_agents` folder. App resources: `sql-warehouse` (Can use) and, optionally, secret `ambient / anthropic_api_key` as `anthropic-key`.
-4. Give the app's service principal read access: paste its ID into the last notebook cell and run it.
+4. Give the app's service principal read and write access (SELECT + MODIFY): paste its ID into the last notebook cell and run it.
 
 Without the tables or the warehouse the app still runs on the built-in copy of the same data (the Overview tab says which).
 

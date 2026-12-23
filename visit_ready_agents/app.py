@@ -6,6 +6,7 @@ Run locally with:  streamlit run app.py   (uses the built-in synthetic master da
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import date, timedelta
 
@@ -15,6 +16,7 @@ import streamlit as st
 import agents
 import data
 import hero
+import store
 import x12
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,17 +42,72 @@ def get_master():
     return data.load()
 
 
+@st.cache_resource
+def get_store():
+    return store.from_env()
+
+
+def _max_num(ids, prefix: str, floor: int) -> int:
+    nums = [int(i[len(prefix):]) for i in ids if i and i.startswith(prefix) and i[len(prefix):].isdigit()]
+    return max(nums + [floor])
+
+
 tables, source = get_master()
 M = agents.Master(tables)
+S = get_store()
 today = date.today()
 ss = st.session_state
 if "appts" not in ss:
-    ss.appts = agents.generate_week(M, today)
+    S.flush(10)  # finish writes from an earlier page load before reading
+    saved = S.load_all() if S.enabled else None
+    appts = [store.appointment_from_row(r) for r in saved["appointments"]] if saved else []
+    if not any(a["date"] >= today.isoformat() for a in appts):  # nothing saved yet, or only past visits
+        if appts:
+            S.reset()
+        appts, saved = agents.generate_week(M, today), None
+        S.save("appointments", [store.appointment_row(a) for a in appts])
+        S.log("Scheduling Agent", "Loaded demo appointments", detail=f"{len(appts)} visits over the next 10 days")
+    ss.appts = sorted(appts, key=lambda a: a["appt_id"])
+    ss.rcm = sorted((json.loads(r["item_json"]) for r in saved["work_queue_items"]), key=lambda i: i["id"]) if saved else []
+    ss.auth = sorted((json.loads(r["request_json"]) for r in saved["prior_auth_requests"]), key=lambda x: x["id"]) if saved else []
+    ss.claims = sorted((json.loads(r["claim_json"]) for r in saved["claims"]), key=lambda c: c["claim_id"]) if saved else []
+    ss.actions = sorted(saved["agent_actions"], key=lambda r: str(r["action_at"]))[-50:] if saved else []
+    ss.batches = []
     ss.booked = {(a["doctor_id"], a["date"], a["time"]) for a in ss.appts}
-    ss.batches, ss.rcm, ss.auth, ss.claims = [], [], [], []
-    ss.n_appt, ss.n_claim, ss.n_auth, ss.ctrl = 2000, 0, 70000, 0
+    ss.n_appt = _max_num([a["appt_id"] for a in ss.appts], "A-", 2000)
+    ss.n_claim = _max_num([c["claim_id"] for c in ss.claims], "CLM", 0)
+    ss.n_auth = _max_num([x["auth_number"] for x in ss.auth], "PA-", 70000)
+    ss.ctrl = len(saved["x12_files"]) // 2 if saved else 0
     ss.use_claude = agents.has_key()
 APPT = {a["appt_id"]: a for a in ss.appts}
+
+
+def log(actor: str, action: str, appt_id: str = "", detail: str = "") -> None:
+    log_many([store.action_row(actor, action, appt_id, detail)])
+
+
+def log_many(rows: list[dict]) -> None:
+    ss.actions = (ss.actions + rows)[-50:]
+    S.save("agent_actions", rows)
+
+
+def save_appts(appts: list[dict]) -> None:
+    S.save("appointments", [store.appointment_row(a) for a in appts])
+
+
+def record_checks(batches: list[dict]) -> None:
+    """Save the X12 files, every insurance answer and the updated appointments, then let triage and prior auth react."""
+    by_id = {a["appt_id"]: a for a in ss.appts}
+    checked = []
+    for b in batches:
+        appts = [by_id[i] for i in b["appt_ids"]]
+        checked += appts
+        S.save("x12_files", store.x12_rows(b))
+        S.save("eligibility_checks", [store.check_row(a, b["ref"]) for a in appts])
+        log("Eligibility Agent", f"Sent {b['via']} to {b['payer']}", appts[0]["appt_id"] if len(appts) == 1 else "",
+            f"{b['sent']} patients: {b['active']} covered, {b['rejected']} rejected, {b['inactive']} ended, {b['not_covered']} not covered")
+    save_appts(checked)
+    after_check(checked)
 
 
 def eligibility_agent() -> agents.EligibilityAgent:
@@ -62,22 +119,33 @@ def eligibility_agent() -> agents.EligibilityAgent:
 def after_check(checked: list[dict]) -> None:
     """Triage Agent and Prior Auth Agent react to new 271 results."""
     tri, pa = agents.TriageAgent(M), agents.PriorAuthAgent(M)
+    items, reqs, acts = [], [], []
     for a in checked:
         open_item = next((i for i in ss.rcm if i["appt_id"] == a["appt_id"] and i["status"] == "Open"), None)
         if a["bucket"] in ("rejected", "inactive", "not_covered"):
             item = tri.triage(a)
             if open_item:
                 open_item.update(item)
+                item = open_item
             else:
                 item["id"] = f"WQ-{len(ss.rcm) + 1:03d}"
                 ss.rcm.append(item)
+            items.append(item)
+            acts.append(store.action_row("Triage Agent", f"Routed to: {item['route']}", a["appt_id"], item["finding"]))
         elif open_item:
             open_item.update(status="Closed", outcome=f"Resent: {a['elig_status']}")
+            items.append(open_item)
+            acts.append(store.action_row("Triage Agent", "Closed work item", a["appt_id"], open_item["outcome"]))
         if a["bucket"] == "active" and not any(x["appt_id"] == a["appt_id"] for x in ss.auth):
             req = pa.request(a, today)
             if req:
                 req["id"] = f"AQ-{len(ss.auth) + 1:03d}"
                 ss.auth.append(req)
+                reqs.append(req)
+                acts.append(store.action_row("Prior Auth Agent", "Queued prior authorization", a["appt_id"], req["service"]))
+    S.save("work_queue_items", [store.item_row(i) for i in items])
+    S.save("prior_auth_requests", [store.auth_row(x) for x in reqs])
+    log_many(acts)
 
 
 def money(v):
@@ -135,8 +203,10 @@ with t_over:
         "2. Open **3 · Fix problems**: approve the fix for **Priya Niar** (the help desk misspelled Nair) and see her insurance turn verified. Approve the MRI authorization.\n"
         "3. Open **4 · Visit & bill**: pick Maria Santos, press **Visit done**, then **Submit claim**.\n"
         "4. Optional: in **1 · Book visit**, book a visit with a typo and tick *Urgent* to see an instant rejection.")
-    st.caption(f"Data: {source}. All names, member IDs and insurers are made up. Not medical, coding or billing advice.")
-    if st.button("Start the demo again"):
+    st.caption(f"Master data: {source}. Saving work to Delta: {S.status.rstrip('.')}. "
+               "All names, member IDs and insurers are made up. Not medical, coding or billing advice.")
+    if st.button("Start the demo again", help="Clears the saved appointments, checks, queues and claims (the agent_actions audit log is kept)"):
+        S.reset()
         for k in list(ss.keys()):
             del ss[k]
         st.rerun()
@@ -173,12 +243,14 @@ with t_book:
                                            "dob": dob.strip(), "member_id": member.strip(), "payer_id": p["payer_id"], "cpt": cpt}, slot, M)
                 ss.appts.append(a)
                 ss.booked.add((a["doctor_id"], a["date"], a["time"]))
+                save_appts([a])
+                log("Scheduling Agent", "Booked visit", a["appt_id"], f"{a['service']} with {a['doctor']} on {a['date']} {a['time']}")
                 msg = f"Booked {a['appt_id']} with {a['doctor']} on {a['date']} at {a['time']}."
                 if urgent and agents.in_window(a["date"], today):
                     el = eligibility_agent()
                     ss.batches.insert(0, el.check_one(a))
                     ss.ctrl = el.control
-                    after_check([a])
+                    record_checks(ss.batches[:1])
                     msg += f" Insurance answer: {a['elig_status']}."
                 elif not agents.in_window(a["date"], today):
                     msg += " It is more than 7 days away, so insurance will be checked later."
@@ -212,8 +284,8 @@ with t_check:
         el = eligibility_agent()
         new = el.run_batch(ss.appts, today)
         ss.ctrl = el.control
-        after_check([APPT[i] for b in new for i in b["appt_ids"]])
         ss.batches = new + ss.batches
+        record_checks(new)
         st.rerun()
     checked = [a for a in ss.appts if a["elig"]]
     if not checked:
@@ -228,18 +300,19 @@ with t_check:
                                     "Insurer": M.plan_by_payer[a["payer_id"]]["payer"], "Answer": a["elig_status"],
                                     "Copay": cash(a["elig"]["copay"]), "Deductible left": cash(a["elig"]["deductible_remaining"])} for a in checked]),
                      hide_index=True, width="stretch", height=380)
-        with st.expander("Technical view: the X12 files sent and received"):
-            st.dataframe(pd.DataFrame([{"File": b["ref"], "Type": b["via"], "Insurer": b["payer"], "Patients": b["sent"],
-                                        "Covered": b["active"], "Rejected": b["rejected"], "Ended": b["inactive"], "Not covered": b["not_covered"]}
-                                       for b in ss.batches]), hide_index=True, width="stretch")
-            b = ss.batches[0]
-            c1, c2 = st.columns(2)
-            c1.markdown(f"**270 sent · {b['payer']}**")
-            c1.code("\n".join(b["x270"].split("\n")[:30]), language=None)
-            c1.download_button("Download full 270", b["x270"], f"{b['ref']}_270.x12")
-            c2.markdown("**271 received**")
-            c2.code("\n".join(b["x271"].split("\n")[:30]), language=None)
-            c2.download_button("Download full 271", b["x271"], f"{b['ref']}_271.x12")
+        if ss.batches:
+            with st.expander("Technical view: the X12 files sent and received"):
+                st.dataframe(pd.DataFrame([{"File": b["ref"], "Type": b["via"], "Insurer": b["payer"], "Patients": b["sent"],
+                                            "Covered": b["active"], "Rejected": b["rejected"], "Ended": b["inactive"], "Not covered": b["not_covered"]}
+                                           for b in ss.batches]), hide_index=True, width="stretch")
+                b = ss.batches[0]
+                c1, c2 = st.columns(2)
+                c1.markdown(f"**270 sent · {b['payer']}**")
+                c1.code("\n".join(b["x270"].split("\n")[:30]), language=None)
+                c1.download_button("Download full 270", b["x270"], f"{b['ref']}_270.x12")
+                c2.markdown("**271 received**")
+                c2.code("\n".join(b["x271"].split("\n")[:30]), language=None)
+                c2.download_button("Download full 271", b["x271"], f"{b['ref']}_271.x12")
 
 # ---------------------------------------------------------------- 3 fix problems
 with t_fix:
@@ -255,7 +328,7 @@ with t_fix:
     }
     pick = st.segmented_control("Queue", list(groups), default=list(groups)[0], label_visibility="collapsed")
     route = groups.get(pick or list(groups)[0])
-    if not ss.batches:
+    if not ss.batches and not ss.rcm and not ss.auth:
         st.info("Run the insurance check in step 2 first.")
     elif route == "PA":
         if not pa_open:
@@ -270,9 +343,13 @@ with t_fix:
                 if r.button("Approve & send", key=f"pa{x['id']}", type="primary", width="stretch"):
                     ss.n_auth += 1
                     x.update(status="Approved", auth_number=f"PA-{ss.n_auth}")
+                    S.save("prior_auth_requests", [store.auth_row(x)])
+                    log("RCM staff", "Approved prior authorization", x["appt_id"], f"{x['service']} · {x['auth_number']}")
                     st.rerun()
                 if r.button("Reject", key=f"pr{x['id']}", width="stretch"):
                     x["status"] = "Rejected by staff"
+                    S.save("prior_auth_requests", [store.auth_row(x)])
+                    log("RCM staff", "Rejected prior authorization", x["appt_id"], x["service"])
                     st.rerun()
     elif route == "DONE":
         done = [{"Item": i["id"], "Patient": i["patient"], "Problem": i["reason"], "Result": i["outcome"]} for i in ss.rcm if i["status"] == "Closed"]
@@ -292,20 +369,27 @@ with t_fix:
                     if r.button("Approve fix", key=f"fix{i['id']}", type="primary", width="stretch"):
                         a = APPT[i["appt_id"]]
                         a.update(i["fix"])
+                        log("RCM staff", "Approved agent fix", a["appt_id"], i["finding"])
                         el = eligibility_agent()
                         ss.batches.insert(0, el.check_one(a))
                         ss.ctrl = el.control
-                        after_check([a])
+                        record_checks(ss.batches[:1])
                         st.rerun()
                     if r.button("Send to front desk", key=f"desk{i['id']}", width="stretch"):
                         i["route"] = agents.ROUTE_DESK
+                        S.save("work_queue_items", [store.item_row(i)])
+                        log("RCM staff", "Sent to front desk", i["appt_id"])
                         st.rerun()
                 elif route == agents.ROUTE_PORTAL:
                     if r.button("Found on portal", key=f"pok{i['id']}", type="primary", width="stretch"):
                         i.update(status="Closed", outcome="Resolved by RCM on the insurer portal")
+                        S.save("work_queue_items", [store.item_row(i)])
+                        log("RCM staff", "Resolved on insurer portal", i["appt_id"])
                         st.rerun()
                     if r.button("Not found: call patient", key=f"pnf{i['id']}", width="stretch"):
                         i.update(route=agents.ROUTE_DESK, action=f"Call {i['phone']}: the insurer has no record. Ask for the new insurance card.")
+                        S.save("work_queue_items", [store.item_row(i)])
+                        log("RCM staff", "Not found on portal: sent to front desk", i["appt_id"])
                         st.rerun()
                 else:
                     outcome = r.selectbox("Call result", ["New insurance collected", "Patient will self-pay", "Rescheduled", "Cancelled", "No answer"],
@@ -317,6 +401,9 @@ with t_fix:
                             i.update(status="Closed", outcome=f"Front desk: {outcome}")
                             if outcome == "Cancelled":
                                 APPT[i["appt_id"]]["status"] = "Cancelled"
+                                save_appts([APPT[i["appt_id"]]])
+                        S.save("work_queue_items", [store.item_row(i)])
+                        log("Front desk", f"Call result: {outcome}", i["appt_id"])
                         st.rerun()
 
 # ---------------------------------------------------------------- 4 visit and bill
@@ -342,6 +429,10 @@ with t_bill:
                 claim = agents.build_claim(a, coding, M, ss.n_claim)
                 claim["coding"] = coding
                 ss.claims = [x for x in ss.claims if x["appt_id"] != a["appt_id"]] + [claim]
+                S.save("claims", [store.claim_row(claim)])
+                log("Coding & Billing Agent", "Built claim", a["appt_id"],
+                    f"{claim['claim_id']}: ICD-10 {', '.join(d['code'] for d in claim['diagnoses'])}; "
+                    f"CPT {', '.join(x['cpt'] for x in claim['lines'])} ({coding['source']})")
                 st.rerun()
         with r:
             mine = next((x for x in ss.claims if x["appt_id"] == a["appt_id"]), None)
@@ -375,6 +466,8 @@ with t_bill:
                 if cl["status"] != "Submitted" and r.button("Submit claim", key=f"sub{cl['claim_id']}", type="primary",
                                                             width="stretch", disabled=bool(hold)):
                     cl["status"] = "Submitted"
+                    S.save("claims", [store.claim_row(cl)])
+                    log("Biller", "Submitted claim", cl["appt_id"], f"{cl['claim_id']} · total {cl['total_charge']:.2f}")
                     st.rerun()
 
 # ---------------------------------------------------------------- agents
@@ -389,6 +482,15 @@ with t_agents:
             st.write(job)
     ss.use_claude = st.toggle("Use Claude (AI) to read doctor's notes", value=ss.use_claude, disabled=not agents.has_key(),
                               help="Needs the Anthropic key app resource. Without it, keyword rules read the notes.")
+    if agents.LAST_CLAUDE_ERROR:
+        st.caption(f"Claude could not read the last note, so the keyword rules coded it. Reason from the API: {agents.LAST_CLAUDE_ERROR}")
+    st.markdown("**Agent activity log**")
+    st.caption(f"Saving to Delta: {S.status}")
+    if ss.actions:
+        st.dataframe(pd.DataFrame([{"Time (UTC)": str(r["action_at"])[:19], "Who": r["actor"], "Action": r["action"], "Visit": r["appt_id"],
+                                    "Detail": r["detail"]} for r in reversed(ss.actions)]), hide_index=True, width="stretch", height=300)
+    else:
+        st.caption("No activity yet.")
     with st.expander("Master data used by the agents"):
         st.caption(f"Source: {source}")
         tbl = st.selectbox("Table", data.TABLES)

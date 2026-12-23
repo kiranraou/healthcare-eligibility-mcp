@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import json
 import os
+import sys
 import random
 import re
 from datetime import date, timedelta
@@ -319,12 +320,15 @@ def code_with_claude(note: str, cpt: str, m: Master, client=None) -> dict:
               'Return JSON only: {"diagnoses":[{"code":"...","evidence":"exact sentence from the note"}],'
               '"procedures":[{"cpt":"...","units":1,"evidence":"exact sentence from the note"}]}. '
               "List the principal diagnosis first. Do not code a symptom when a related definitive diagnosis is documented.")
-    response = client.beta.messages.create(
+    request = dict(
         model=os.environ.get("VISIT_READY_MODEL", "claude-opus-5-5"), max_tokens=4000,
         system="You are a careful medical coding assistant for a demo with synthetic notes. Choose codes only from the "
                "allowed lists and only when the note documents them. Never invent codes.",
-        messages=[{"role": "user", "content": prompt}], output_config={"effort": "medium"},
-        betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        messages=[{"role": "user", "content": prompt}], output_config={"effort": "medium"})
+    try:  # server-side fallback re-runs a declined request on another model
+        response = client.beta.messages.create(**request, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    except anthropic.BadRequestError:
+        response = client.messages.create(**request)  # some organizations don't accept the beta; try the plain request
     if response.stop_reason == "refusal":
         raise ValueError("model declined")
     text = "".join(b.text for b in response.content if b.type == "text")
@@ -346,14 +350,18 @@ def code_with_claude(note: str, cpt: str, m: Master, client=None) -> dict:
     return {"source": "Claude (codes limited to the master code tables)", "diagnoses": dx, "procedures": px, "warnings": warnings}
 
 
+LAST_CLAUDE_ERROR = ""  # shown on The agents tab, not in the billing screen
+
+
 def code_note(note: str, cpt: str, m: Master, use_claude: bool, client=None) -> dict:
     if use_claude:
         try:
             return code_with_claude(note, cpt, m, client)
         except Exception as err:  # noqa: BLE001 - fall back to rules so billing still works
-            out = code_with_rules(note, cpt, m)
-            out["warnings"].append(f"Claude was unavailable ({type(err).__name__}); used rules instead.")
-            return out
+            global LAST_CLAUDE_ERROR
+            LAST_CLAUDE_ERROR = f"{type(err).__name__}: {getattr(err, 'message', None) or err}"[:400]
+            print(f"Claude coding failed, rules used instead: {LAST_CLAUDE_ERROR}", file=sys.stderr)
+            return code_with_rules(note, cpt, m)
     return code_with_rules(note, cpt, m)
 
 

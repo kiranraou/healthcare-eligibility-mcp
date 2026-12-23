@@ -13,7 +13,7 @@ For BAs, product owners and directors. Proof of concept on Databricks Free Editi
 | **Problem** | Before a clinic is paid, staff book the visit, check insurance one patient at a time, chase rejections by phone and portal, catch prior authorizations, and code each visit by hand. It is slow, repetitive and error-prone, and errors turn into denied claims. |
 | **Solution** | Six AI agents share the work. Each has one job and passes its result to the next. People approve every fix, authorization and claim. |
 | **Where it runs** | Databricks: data in Unity Catalog Delta tables, a setup notebook, and a Streamlit app (Databricks Apps). |
-| **Outputs** | A web app for staff, 10 Delta tables, standard X12 files (270, 271, 837P), and a user handbook. |
+| **Outputs** | A web app for staff, 17 Delta tables (master data, batch results, and app write-back with a full audit log), standard X12 files (270, 271, 837P), and a user handbook. |
 | **Scale tested** | 20,000 visits checked in under a second in the notebook. |
 
 ---
@@ -60,12 +60,34 @@ The data is synthetic (made up in `data.py`): no real patients, members, insurer
 | `eligibility_results` | 20,000 | The insurer's answer for every visit in the 20,000-visit batch | visit_id, patient_id, payer_id, service_date, cpt, result, bucket, reject_code, deductible_remaining, copay |
 | `rcm_work_queue` | 2,990 | Every problem visit, with the agent's finding and the route it chose | appt_id, patient, visit, reason, route, finding, action |
 
+### 3.3 App tables: appointments and write-back (read and written by the app)
+
+The app saves everything it does to these tables as it happens, and reads them back when anyone opens it. So work survives a page refresh, everyone sees the same queues, and every step is auditable.
+
+| Table | Key | What it holds | Written when |
+|---|---|---|---|
+| `appointments` | appt_id | Every booked visit, with its current insurance status and the latest 271 answer | Notebook loads the demo week; app saves each booking, fix and cancellation |
+| `eligibility_checks` | check_id | Every insurance answer received (batch or real-time): result, reject code, copay, deductible left, prior-auth flag | Each 271 |
+| `x12_files` | file_ref | The actual 270 and 271 files exchanged with each insurer | Each batch or real-time check |
+| `work_queue_items` | item_id | Problems routed by the Triage Agent, with status (Open / Closed) and outcome | Triage, staff fixes, calls, portal checks |
+| `prior_auth_requests` | request_id | Prior authorizations queued by the Prior Auth Agent, with approval and auth number | Queued, approved or rejected |
+| `claims` | claim_id | Claims built by the Coding & Billing Agent: ICD-10 and CPT codes, totals, coding source, status | Visit done, claim submitted |
+| `agent_actions` | action_id | **Audit log**: who did what, when (agent or person), for which visit | Every action; never deleted |
+
+"Start the demo again" in the app clears all of these except `agent_actions`.
+
 **Check them in Databricks** (SQL editor or a notebook cell):
 
 ```sql
 SHOW TABLES IN workspace.visit_ready;
 SELECT bucket, COUNT(*) FROM workspace.visit_ready.eligibility_results GROUP BY bucket;
 SELECT route, COUNT(*) FROM workspace.visit_ready.rcm_work_queue GROUP BY route;
+
+-- What the app has done (audit log), newest first
+SELECT action_at, actor, action, appt_id, detail FROM workspace.visit_ready.agent_actions ORDER BY action_at DESC;
+-- Live work queue and claims
+SELECT route, status, COUNT(*) FROM workspace.visit_ready.work_queue_items GROUP BY route, status;
+SELECT claim_id, payer, icd10_codes, cpt_codes, total_charge, status FROM workspace.visit_ready.claims;
 ```
 
 ---
@@ -149,11 +171,14 @@ flowchart LR
         M[(8 master tables)]
         R1[(eligibility_results)]
         R2[(rcm_work_queue)]
+        W[(7 app tables:<br/>appointments, eligibility_checks,<br/>x12_files, work_queue_items,<br/>prior_auth_requests, claims,<br/>agent_actions)]
     end
     NB[setup_master_data notebook] -->|creates| M
     NB -->|20,000-visit batch| R1
     NB --> R2
+    NB -->|creates, loads appointments| W
     M -->|SQL warehouse| APP[CareFlow AI app<br/>6 agents]
+    APP <-->|reads on open, writes every action| W
     APP --> X[X12 270 / 271 / 837P files]
     APP --> Q[Work queues for staff]
     APP --> CL[Claims]
@@ -169,6 +194,7 @@ flowchart LR
 | **CareFlow AI web app** | Databricks App (Streamlit) | Help desk, RCM team, front desk, billers, managers | Six tabs: book visits, run the insurance check, work the problem queues, bill visits, see the agents |
 | **Setup notebook** | Databricks notebook (can be scheduled as a nightly **Job**) | Data / ops team | Creates the tables and runs the nightly 20,000-visit insurance check |
 | **Delta tables** | Unity Catalog | Analysts, managers, dashboards | Insurance results and work queue for reporting (denial reasons, workload by route, payer performance) |
+| **Write-back and audit log** | 7 app tables in Unity Catalog | Managers, compliance, analysts | Every booking, insurance answer, fix, call, prior auth and claim saved as it happens, with who did it and when |
 | **X12 files** | 270, 271, 837P (simplified 5010) | Clearinghouse (in production) | Industry-standard files, ready to swap the simulated insurer for a real connection |
 | **User handbook** | PDF | Everyone | How to set up, use each tab, and demo it |
 
@@ -240,20 +266,21 @@ That is about **74 staff-weeks of work per 20,000 visits** (at 40 hours a week).
 | Unexplainable decisions | Coverage, routing and claim holds follow rules and the insurer's reply; each code shows the sentence it came from. |
 | Claim sent too early | A claim is held until its prior auth is approved. |
 | Patient privacy | Synthetic data only. Production needs HIPAA controls, a BAA with each vendor, Unity Catalog access controls and audit logging. |
-| AI unavailable | Without a Claude key, keyword rules read the notes, so the app keeps working. |
+| AI unavailable | Without a Claude key, or if the API call fails, keyword rules read the notes so billing keeps working. The reason is shown on The agents tab. |
+| No audit trail | Every agent and staff action is written to `agent_actions` with a timestamp, and is never deleted by the app. |
 
 ---
 
 ## 11. How to run it (Databricks Free Edition)
 
 1. **Pull** the branch `claude/lucid-babbage-tsl3eo` in your workspace Git folder.
-2. Open `visit_ready_agents/setup_master_data.py`, attach **Serverless**, and click **Run all**. This creates the 10 tables.
+2. Open `visit_ready_agents/setup_master_data.py`, attach **Serverless**, and click **Run all**. This creates the 17 tables and loads this week's appointments.
 3. **Compute → Apps → visit-ready-agents → Deploy**, choosing the `visit_ready_agents` folder.
 4. Add the app resources:
    - `sql-warehouse` (required)
    - the secret `ambient / anthropic_api_key` as `anthropic-key` (optional; lets Claude read the notes)
-5. Grant the app read access: put its service principal ID in `APP_SP` in the last notebook cell and run it.
-6. Open the app. The Overview tab should say "Data: Delta tables in workspace.visit_ready".
+5. Grant the app read and write access: put its service principal ID in `APP_SP` in the last notebook cell and run it (it grants SELECT and MODIFY on the schema).
+6. Open the app. The Overview tab should say "Master data: Delta tables in workspace.visit_ready" and "Saving work to Delta: On".
 7. Optional: **Workflows → Create job** on the notebook with a nightly schedule, so the batch runs every night.
 
 ---
@@ -262,8 +289,8 @@ That is about **74 staff-weeks of work per 20,000 visits** (at 40 hours a week).
 
 | Phase | What | Value |
 |---|---|---|
-| Next | Store appointments in a Delta table and write every agent action and approval back to Delta (`claims`, `prior_auth_queue`, audit log) | Audit trail and reporting |
-| Next | Dashboard on the result tables: denial reasons, workload by route, payer turnaround | Management view |
+| Done | Appointments table and write-back of every agent action and approval (7 app tables, audit log) | Audit trail, shared queues, reporting |
+| Next | Dashboard on the result and app tables: denial reasons, workload by route, payer turnaround | Management view |
 | Later | Connect a clearinghouse sandbox for real 270/271 and 837P | Real insurer answers |
 | Later | Claude drafts front-desk call scripts and prior-auth letters | More staff time saved |
 | Later | Feed the Ambient Listening transcript straight into step 4 | Note to claim with no typing |
