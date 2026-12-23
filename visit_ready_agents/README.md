@@ -22,6 +22,7 @@ All data is synthetic. The X12 is a simplified 5010 subset (real segment order a
 |---|---|
 | `app.py` | Streamlit app in six short tabs: Overview, 1 Book visit, 2 Check insurance, 3 Fix problems (RCM queue + prior auth), 4 Visit & bill, The agents |
 | `hero.py` | Original header illustration drawn in code (free to use). Put a licensed photo named `hero.jpg` next to `app.py` to show that instead |
+| `docs/CareFlow_AI_Solution_Overview.md` (+ `.pdf`, `careflow_swimlane.png`) | Solution overview for BAs, POs and directors: tables, agents, flow, swim lane, results, savings estimate |
 | `docs/CareFlow_AI_Handbook.pdf` | User handbook with screenshots: setup, each tab, 5-minute demo script, FAQ, glossary |
 | `agents.py` | The six agents |
 | `x12.py` | Batch 270 and 271 build/parse, AAA reason codes, 837P preview |
