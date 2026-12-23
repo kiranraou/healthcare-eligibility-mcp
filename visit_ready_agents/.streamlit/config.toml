@@ -1,24 +1,24 @@
 [browser]
 gatherUsageStats = false
 
+[client]
+toolbarMode = "minimal"
+
 [theme]
 base = "light"
-primaryColor = "#1F5C99"
-backgroundColor = "#F5F7FA"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1D2B3A"
-linkColor = "#1F5C99"
-borderColor = "#DCE3EC"
+primaryColor = "#1557B0"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6FA"
+textColor = "#14213D"
+linkColor = "#1557B0"
+borderColor = "#E3E8EF"
 showWidgetBorder = true
-baseRadius = "8px"
+baseRadius = "10px"
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
 headingFontWeights = [700, 650, 600]
-dataframeHeaderBackgroundColor = "#EEF2F7"
-chartCategoricalColors = ["#1F5C99", "#0E9384", "#98A2B3"]
+dataframeHeaderBackgroundColor = "#F3F6FA"
 
 [theme.sidebar]
-backgroundColor = "#0B2545"
-secondaryBackgroundColor = "#13355E"
-textColor = "#E6EEF7"
-primaryColor = "#7CB4EA"
-borderColor = "#24466F"
+backgroundColor = "#F3F6FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#14213D"

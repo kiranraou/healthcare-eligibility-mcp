@@ -20,7 +20,9 @@ All data is synthetic. The X12 is a simplified 5010 subset (real segment order a
 
 | File | Purpose |
 |---|---|
-| `app.py` | Streamlit app: Appointments, Batch eligibility, RCM work queue, Prior auth, Visits & claims, Agents & data |
+| `app.py` | Streamlit app in six short tabs: Overview, 1 Book visit, 2 Check insurance, 3 Fix problems (RCM queue + prior auth), 4 Visit & bill, The agents |
+| `hero.py` | Original header illustration drawn in code (free to use). Put a licensed photo named `hero.jpg` next to `app.py` to show that instead |
+| `docs/Visit_Ready_Handbook.pdf` | User handbook with screenshots: setup, each tab, 5-minute demo script, FAQ, glossary |
 | `agents.py` | The six agents |
 | `x12.py` | Batch 270 and 271 build/parse, AAA reason codes, 837P preview |
 | `data.py` | Master data (payer roster and clinic registrations kept separate), visit notes, Delta loaders |
@@ -35,16 +37,15 @@ All data is synthetic. The X12 is a simplified 5010 subset (real segment order a
 3. **Compute → Apps → your app → Deploy** from the `visit_ready_agents` folder. App resources: `sql-warehouse` (Can use) and, optionally, secret `ambient / anthropic_api_key` as `anthropic-key`.
 4. Give the app's service principal read access: paste its ID into the last notebook cell and run it.
 
-Without the tables or the warehouse the app still runs on the built-in copy of the same data (the sidebar says which).
+Without the tables or the warehouse the app still runs on the built-in copy of the same data (the Overview tab says which).
 
 ## Demo script (5 minutes)
 
-1. **Step 1 · Appointments**: about 58 visits over the next 10 days. Filter "Waiting for window" to show the 7-day rule.
-2. **Step 2 · Batch eligibility**: press **Run tonight's 270 batch**. Three 270 files go out (one per payer); open one and its 271.
-3. **Step 2 · RCM work queue**: Priya Niar (name typo, AAA 73), James Carter (birth date, AAA 71), Kenji Sato (member ID, AAA 72) are agent fixes: approve one and it comes back Active. Elena Rossi (AAA 75) goes to the payer portal check. Lena Fischer (coverage ended) is on the front desk call list.
-4. **Prior auth**: Daniel Okafor's knee MRI is queued; approve it.
-5. **Step 3 · Visits & claims**: pick Maria Santos (99214), press **Visit done**: M17.11 + I10, 99214 + 20610, patient owes $145. Submit the claim. Do the same for the MRI: the claim is held until the authorization is approved.
-6. **Step 1**: book a visit with a typo in the last name and tick **Urgent**: the real-time 271 rejects it and it lands in the work queue at once.
+1. **Overview**: the four steps and who approves each.
+2. **2 · Check insurance**: press **Run tonight's insurance check**. One 270 file goes to each insurer; the counters show Covered, Rejected, Coverage ended, Not covered. The X12 files are under *Technical view*.
+3. **3 · Fix problems**: *Agent can fix* lists typos found by comparing with the registration record (Priya Niar name, James Carter birth date, Kenji Sato member ID). **Approve fix** resends a real-time 270 and the patient turns verified. Elena Rossi is under *Check insurer portal*; Lena Fischer (coverage ended) under *Front desk to call*. Under *Prior authorization*, approve Daniel Okafor's knee MRI.
+4. **4 · Visit & bill**: pick Maria Santos, press **Visit done**: M17.11 + I10, 99214 + 20610, patient pays $145. **Submit claim**. The MRI claim waits until its authorization is approved.
+5. **1 · Book visit**: book with a typo in the last name and tick **Urgent**: the real-time check rejects it and it appears in Fix problems at once.
 
 ## Tests
 

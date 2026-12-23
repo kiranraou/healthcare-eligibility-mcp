@@ -29,12 +29,12 @@ WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 ROUTE_FIX, ROUTE_DESK, ROUTE_PORTAL = "Agent fix, RCM approves", "Front desk calls patient", "RCM checks payer portal"
 
 AGENT_CARDS = [
-    ("Scheduling Agent", "Step 1 · clinic", "Books the earliest in-network doctor for the plan on file. Visits more than 7 days out wait for the eligibility window."),
-    ("Eligibility Agent", "Step 2 · clinic", "Each night builds one X12 270 batch per payer for visits in the next 7 days, sends it and reads the 271 batch. Also runs one real-time 270 for urgent visits and resubmissions."),
-    ("Health Plan Agent", "Step 2 · payer", "Answers each subscriber in the 270: coverage and benefits, or an AAA rejection (name, birth date, member ID, not found, date window)."),
-    ("Triage Agent", "Step 2 · RCM", "Reads each rejection's reason code, compares the appointment with the registration record and routes it: fix and resubmit, front desk call, or payer portal check."),
-    ("Prior Auth Agent", "Step 2 · clinic", "Queues services the 271 flags as needing authorization, with the documents the plan wants."),
-    ("Coding & Billing Agent", "Step 3 · clinic", "Reads the visit note or ambient transcript, picks ICD-10 and CPT codes from the master tables and builds the claim with an 837P preview."),
+    ("Scheduling Agent", "Step 1 · Book visit", "Books the earliest in-network doctor for the plan on file. Visits more than 7 days out wait for the eligibility window."),
+    ("Eligibility Agent", "Step 2 · Check insurance", "Each night builds one X12 270 batch per payer for visits in the next 7 days, sends it and reads the 271 batch. Also runs one real-time 270 for urgent visits and resubmissions."),
+    ("Health Plan Agent", "Step 2 · Check insurance (insurer side)", "Answers each subscriber in the 270: coverage and benefits, or an AAA rejection (name, birth date, member ID, not found, date window)."),
+    ("Triage Agent", "Step 3 · Fix problems", "Reads each rejection's reason code, compares the appointment with the registration record and routes it: fix and resubmit, front desk call, or payer portal check."),
+    ("Prior Auth Agent", "Step 3 · Fix problems", "Queues services the 271 flags as needing authorization, with the documents the plan wants."),
+    ("Coding & Billing Agent", "Step 4 · Visit & bill", "Reads the visit note or ambient transcript, picks ICD-10 and CPT codes from the master tables and builds the claim with an 837P preview."),
 ]
 
 
