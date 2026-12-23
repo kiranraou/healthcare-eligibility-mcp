@@ -62,7 +62,7 @@ spark.createDataFrame(res).withColumn("service_date", F.to_date("service_date"))
     .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{CATALOG}.{SCHEMA}.eligibility_results")
 
 triage = agents.TriageAgent(big)
-queue = [triage.triage(v) for v in visits if v["bucket"] in ("rejected", "inactive", "not_covered")]
+queue = [triage.triage(v) for v in visits if v["bucket"] in agents.PROBLEMS]
 wq = [{k: i[k] for k in ["appt_id", "patient", "visit", "reason", "route", "finding", "action"]} for i in queue]
 spark.createDataFrame(wq).write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{CATALOG}.{SCHEMA}.rcm_work_queue")
 print(f"{len(res)} results saved; {len(wq)} items in the RCM work queue")

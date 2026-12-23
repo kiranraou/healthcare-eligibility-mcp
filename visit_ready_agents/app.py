@@ -105,7 +105,7 @@ def record_checks(batches: list[dict]) -> None:
         S.save("x12_files", store.x12_rows(b))
         S.save("eligibility_checks", [store.check_row(a, b["ref"]) for a in appts])
         log("Eligibility Agent", f"Sent {b['via']} to {b['payer']}", appts[0]["appt_id"] if len(appts) == 1 else "",
-            f"{b['sent']} patients: {b['active']} covered, {b['rejected']} rejected, {b['inactive']} ended, {b['not_covered']} not covered")
+            f"{b['sent']} patients: {b['active']} covered, {b['rejected']} rejected, {b['inactive']} ended, {b['not_covered']} not covered, {b.get('out_of_network', 0)} out of network")
     save_appts(checked)
     after_check(checked)
 
@@ -122,7 +122,7 @@ def after_check(checked: list[dict]) -> None:
     items, reqs, acts = [], [], []
     for a in checked:
         open_item = next((i for i in ss.rcm if i["appt_id"] == a["appt_id"] and i["status"] == "Open"), None)
-        if a["bucket"] in ("rejected", "inactive", "not_covered"):
+        if a["bucket"] in agents.PROBLEMS:
             item = tri.triage(a)
             if open_item:
                 open_item.update(item)
@@ -213,17 +213,24 @@ with t_over:
 
 # ---------------------------------------------------------------- 1 book
 with t_book:
-    what("The patient calls the help desk. The <b>Scheduling Agent</b> books the first free in-network doctor. "
-         "Insurers only confirm coverage for visits in the next 7 days, so later visits wait until then.")
+    what("The patient calls the help desk. The <b>Scheduling Agent</b> books their <b>PCP on file</b> for primary care, or the doctor "
+         "they ask for. That doctor's <b>NPI goes in the 270</b>, and the insurer's 271 says whether the doctor is in network and who "
+         "the plan's PCP is. Insurers only confirm coverage for visits in the next 7 days, so later visits wait until then.")
     l, r = st.columns([1, 2], gap="large")
     with l:
         pats = tables["patients"]
         pi = st.selectbox("Patient", range(len(pats)),
                           format_func=lambda k: f"{pats[k]['first_name'].title()} {pats[k]['last_name'].title()} ({pats[k]['patient_id']})")
         p = pats[pi]
+        cpts = [k for k, v in M.cpt.items() if v["bookable"]]
+        cpt = st.selectbox("Service", cpts, format_func=lambda k: M.cpt[k]["description"])
+        auto, why = agents.SchedulingAgent(M).choose_doctor(cpt, p["patient_id"])
+        spec_docs = [d for d in tables["doctors"] if d["specialty"] == M.cpt[cpt]["specialty"]]
+        auto_label = f"{auto[0]['name']} ({why})" if len(auto) == 1 else f"First available ({why})"
+        doc_pick = st.selectbox("Doctor", [""] + [d["doctor_id"] for d in spec_docs],
+                                format_func=lambda k: auto_label if not k else f"{M.doctors[k]['name']} · NPI {M.doctors[k]['npi']}",
+                                help="Default is the PCP on file for primary care. The insurer confirms the network in the 271.")
         with st.form("book"):
-            cpts = [k for k, v in M.cpt.items() if v["bookable"]]
-            cpt = st.selectbox("Service", cpts, format_func=lambda k: M.cpt[k]["description"])
             when = st.date_input("Preferred date", today + timedelta(days=1), min_value=today, max_value=today + timedelta(days=30))
             with st.expander("Details typed by the help desk"):
                 st.caption("Change a letter here to see how the insurer rejects a typo.")
@@ -234,7 +241,7 @@ with t_book:
             urgent = st.checkbox("Urgent: check insurance now")
             go = st.form_submit_button("Book visit", type="primary", width="stretch")
         if go:
-            slot = agents.SchedulingAgent(M).book(cpt, p["payer_id"], when.isoformat(), ss.booked, today)
+            slot = agents.SchedulingAgent(M).book(cpt, when.isoformat(), ss.booked, today, patient_id=p["patient_id"], doctor_id=doc_pick)
             if not slot["booked"]:
                 st.warning(slot["reason"])
             else:
@@ -245,7 +252,7 @@ with t_book:
                 ss.booked.add((a["doctor_id"], a["date"], a["time"]))
                 save_appts([a])
                 log("Scheduling Agent", "Booked visit", a["appt_id"], f"{a['service']} with {a['doctor']} on {a['date']} {a['time']}")
-                msg = f"Booked {a['appt_id']} with {a['doctor']} on {a['date']} at {a['time']}."
+                msg = f"Booked {a['appt_id']} with {a['doctor']} ({slot['why']}) on {a['date']} at {a['time']}."
                 if urgent and agents.in_window(a["date"], today):
                     el = eligibility_agent()
                     ss.batches.insert(0, el.check_one(a))
@@ -266,7 +273,7 @@ with t_book:
         for a in sorted(ss.appts, key=lambda a: (a["date"], a["time"])):
             inw = agents.in_window(a["date"], today)
             if show == "Next 7 days" and not inw or show == "Later" and inw or \
-               show == "Has a problem" and a["bucket"] not in ("rejected", "inactive", "not_covered"):
+               show == "Has a problem" and a["bucket"] not in agents.PROBLEMS:
                 continue
             status = a["elig_status"] if a["elig"] else ("Not checked yet" if inw else "Waits for 7-day window")
             rows.append({"Date": a["date"], "Time": a["time"], "Patient": f"{a['first'].title()} {a['last'].title()}",
@@ -291,19 +298,24 @@ with t_check:
     if not checked:
         st.info(f"{len(due)} visits are waiting to be checked.")
     else:
-        k = st.columns(4)
+        k = st.columns(5)
         k[0].metric("Covered", sum(a["bucket"] == "active" for a in checked))
         k[1].metric("Rejected (typo or not found)", sum(a["bucket"] == "rejected" for a in checked))
         k[2].metric("Coverage ended", sum(a["bucket"] == "inactive" for a in checked))
         k[3].metric("Service not covered", sum(a["bucket"] == "not_covered" for a in checked))
+        k[4].metric("Doctor out of network", sum(a["bucket"] == "out_of_network" for a in checked))
+        network = {True: "In network", False: "Out of network", None: "–"}
         st.dataframe(pd.DataFrame([{"Date": a["date"], "Patient": f"{a['first'].title()} {a['last'].title()}",
+                                    "Doctor (NPI sent in 270)": f"{a['doctor']} ({a['npi']})",
                                     "Insurer": M.plan_by_payer[a["payer_id"]]["payer"], "Answer": a["elig_status"],
+                                    "Network (271)": network[a["elig"].get("in_network")],
+                                    "Plan's PCP (271)": a["elig"].get("pcp_name") or "–",
                                     "Copay": cash(a["elig"]["copay"]), "Deductible left": cash(a["elig"]["deductible_remaining"])} for a in checked]),
                      hide_index=True, width="stretch", height=380)
         if ss.batches:
             with st.expander("Technical view: the X12 files sent and received"):
                 st.dataframe(pd.DataFrame([{"File": b["ref"], "Type": b["via"], "Insurer": b["payer"], "Patients": b["sent"],
-                                            "Covered": b["active"], "Rejected": b["rejected"], "Ended": b["inactive"], "Not covered": b["not_covered"]}
+                                            "Covered": b["active"], "Rejected": b["rejected"], "Ended": b["inactive"], "Not covered": b["not_covered"], "Out of network": b.get("out_of_network", 0)}
                                            for b in ss.batches]), hide_index=True, width="stretch")
                 b = ss.batches[0]
                 c1, c2 = st.columns(2)
@@ -316,8 +328,8 @@ with t_check:
 
 # ---------------------------------------------------------------- 3 fix problems
 with t_fix:
-    what("The <b>Triage Agent</b> reads why each patient was rejected and compares it with the registration record. "
-         "Typos it can fix itself (you approve). Everything else goes to the right person. The <b>Prior Auth Agent</b> "
+    what("The <b>Triage Agent</b> reads each problem 271 and compares it with the registration record. It can fix typos, and a "
+         "doctor the 271 says is out of network when the 271 names the plan's PCP (you approve). Everything else goes to the right person. The <b>Prior Auth Agent</b> "
          "lists services the insurer must approve first.")
     groups = {
         f"Agent can fix ({sum(i['route'] == agents.ROUTE_FIX for i in rcm_open)})": agents.ROUTE_FIX,
@@ -367,8 +379,7 @@ with t_fix:
                 l.markdown(f"{md(i['finding'])}  \n**Next:** {md(i['action'])}")
                 if route == agents.ROUTE_FIX and i["fix"]:
                     if r.button("Approve fix", key=f"fix{i['id']}", type="primary", width="stretch"):
-                        a = APPT[i["appt_id"]]
-                        a.update(i["fix"])
+                        a = agents.apply_fix(M, APPT[i["appt_id"]], i["fix"], ss.booked, today)
                         log("RCM staff", "Approved agent fix", a["appt_id"], i["finding"])
                         el = eligibility_agent()
                         ss.batches.insert(0, el.check_one(a))

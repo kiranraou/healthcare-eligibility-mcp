@@ -43,22 +43,22 @@ The data is synthetic (made up in `data.py`): no real patients, members, insurer
 | Table | Rows | What it holds | Columns |
 |---|---|---|---|
 | `plans` | 3 | One health plan per insurer: Cedar Health Plan (PPO), Maple Care (HMO), Birch Mutual (basic) | plan_id, payer, payer_id, plan_name, insurance_type, deductible, copay, coinsurance_pct, pa_turnaround_days |
-| `members` | 49 | **The insurer's member list** (what the payer knows) | member_id, first_name, last_name, dob, plan_id, coverage_start, coverage_end, deductible_met |
-| `patients` | 50 | **The clinic's registrations** (what the clinic typed; may contain typos) | patient_id, first_name, last_name, dob, member_id, payer_id, phone |
+| `members` | 50 | **The insurer's member list** (what the payer knows), with the plan-assigned PCP for HMO members | member_id, first_name, last_name, dob, plan_id, coverage_start, coverage_end, deductible_met, pcp_npi |
+| `patients` | 51 | **The clinic's registrations** (what the clinic typed; may contain typos or an old PCP) | patient_id, first_name, last_name, dob, member_id, payer_id, phone, pcp_doctor_id |
 | `benefits` | 18 | What each plan covers per service, and whether prior auth is needed | plan_id, cpt, covered, pa_required, allowed_amount, copay_applies |
-| `doctors` | 5 | Doctors, specialty, networks and working days | doctor_id, name, specialty, npi, networks, days |
+| `doctors` | 5 | Doctors, NPI, specialty, working days, and the plan networks each belongs to (used only by the simulated insurer: the clinic learns network status from the 271) | doctor_id, name, specialty, npi, networks, days |
 | `cpt_codes` | 6 | Services that can be booked and billed | cpt, description, service_type, specialty, bookable, keywords |
 | `icd10_codes` | 7 | Diagnosis codes the coding agent may use | code, description, keywords, replaces |
 | `pa_documents` | 3 | Documents each prior auth needs | cpt, document |
 
-`members` and `patients` are kept separate on purpose. Real rejections come from the gap between what the clinic typed and what the insurer has on file.
+`members` and `patients` are kept separate on purpose. Real rejections come from the gap between what the clinic typed and what the insurer has on file. The same goes for the PCP: the clinic's record can still name an old PCP, while the HMO's 271 names the current one.
 
 ### 3.2 Result tables (written by the agents)
 
 | Table | Rows | What it holds | Columns |
 |---|---|---|---|
 | `eligibility_results` | 20,000 | The insurer's answer for every visit in the 20,000-visit batch | visit_id, patient_id, payer_id, service_date, cpt, result, bucket, reject_code, deductible_remaining, copay |
-| `rcm_work_queue` | 2,990 | Every problem visit, with the agent's finding and the route it chose | appt_id, patient, visit, reason, route, finding, action |
+| `rcm_work_queue` | 3,056 | Every problem visit, with the agent's finding and the route it chose | appt_id, patient, visit, reason, route, finding, action |
 
 ### 3.3 App tables: appointments and write-back (read and written by the app)
 
@@ -98,10 +98,10 @@ SELECT claim_id, payer, icd10_codes, cpt_codes, total_charge, status FROM worksp
 
 | # | Agent | Step | Input | What it does | Output | AI? |
 |---|---|---|---|---|---|---|
-| 1 | **Scheduling Agent** | 1 · Book visit | Patient, service, preferred date; `doctors`, `plans` | Finds the earliest free in-network doctor of the right specialty | Appointment | Rules |
-| 2 | **Eligibility Agent** | 2 · Check insurance | Visits in the next 7 days | Builds **one X12 270 file per insurer** each night, sends it, reads the 271 reply, labels every visit. Sends a single real-time 270 for urgent visits and fixes. | 270/271 files, `eligibility_results` | Rules |
-| 3 | **Health Plan Agent** | 2 · Check insurance (insurer side) | 270 file; `members`, `benefits` | Plays the insurer: returns coverage and costs, or a rejection code (AAA 71 birth date, 72 member ID, 73 name, 75 not found, 62 date window) | 271 file | Simulated insurer |
-| 4 | **Triage Agent** | 3 · Fix problems | Rejected or inactive visits; `patients` | Compares the rejection with the registration record and routes it: **agent fix** (RCM approves), **front desk calls patient**, or **RCM checks payer portal** | `rcm_work_queue` | Rules + fuzzy matching |
+| 1 | **Scheduling Agent** | 1 · Book visit | Patient, service, preferred date, doctor asked for; `patients` (PCP on file), `doctors` | Books the doctor the patient asks for, else their **PCP on file** for primary care, else the first open slot in that specialty. It does **not** decide network status: the insurer answers that in the 271 | Appointment with the doctor's NPI | Rules |
+| 2 | **Eligibility Agent** | 2 · Check insurance | Visits in the next 7 days | Builds **one X12 270 file per insurer** each night, with each booked doctor as the information receiver (`NM1*1P` + **NPI**), sends it, reads the 271 reply, labels every visit. Sends a single real-time 270 for urgent visits and fixes. | 270/271 files, `eligibility_results` | Rules |
+| 3 | **Health Plan Agent** | 2 · Check insurance (insurer side) | 270 file; `members`, `benefits`, its network directory | Plays the insurer: returns coverage and costs, whether the doctor's NPI is **in network** (EB12), the plan's **PCP** for HMO members (loop 2120C, `NM1*P3`), or a rejection code (AAA 71 birth date, 72 member ID, 73 name, 75 not found, 62 date window) | 271 file | Simulated insurer |
+| 4 | **Triage Agent** | 3 · Fix problems | Rejected, inactive, not-covered or out-of-network visits; `patients` | Compares the 271 with the registration record and routes it (an out-of-network doctor with a PCP in the 271 becomes "move the visit to the plan's PCP"): **agent fix** (RCM approves), **front desk calls patient**, or **RCM checks payer portal** | `rcm_work_queue` | Rules + fuzzy matching |
 | 5 | **Prior Auth Agent** | 3 · Fix problems | Covered visits flagged "auth required" | Queues the authorization with the documents the plan needs, and warns if the decision may come after the visit | Prior-auth queue | Rules |
 | 6 | **Coding & Billing Agent** | 4 · Visit & bill | Doctor's note or ambient-listening transcript; `cpt_codes`, `icd10_codes`, 271 benefits | Picks ICD-10 and CPT codes **only from the clinic's tables**, shows the sentence each came from, splits patient and insurer cost, and builds the claim | Claim + 837P file | **Claude** (keyword rules if no API key) |
 
@@ -113,10 +113,10 @@ SELECT claim_id, payer, icd10_codes, cpt_codes, total_charge, status FROM worksp
 
 | Step | Who | What happens | Data used | Result |
 |---|---|---|---|---|
-| 1 | Patient → help desk → **Scheduling Agent** | Patient calls; the agent books the first free in-network doctor | `doctors`, `plans`, `cpt_codes` | Appointment |
-| 2a | **Eligibility Agent** | Each night, collects visits in the next 7 days (insurers only answer inside that window), builds one 270 per insurer | `patients`, appointments | 3 batch 270 files |
-| 2b | **Health Plan Agent** | Checks each patient against its member list and benefits | `members`, `benefits`, `plans` | 3 batch 271 files |
-| 2c | **Eligibility Agent** | Reads each 271: Covered / Rejected / Coverage ended / Service not covered | 271 files | `eligibility_results` |
+| 1 | Patient → help desk → **Scheduling Agent** | Patient calls; the agent books the doctor they ask for, or their PCP on file for primary care | `patients`, `doctors`, `cpt_codes` | Appointment with doctor NPI |
+| 2a | **Eligibility Agent** | Each night, collects visits in the next 7 days (insurers only answer inside that window), builds one 270 per insurer, grouped by doctor NPI | `patients`, appointments | 3 batch 270 files |
+| 2b | **Health Plan Agent** | Checks each patient against its member list, benefits and network directory; returns network status (EB12) and the HMO PCP (2120C) | `members`, `benefits`, `plans`, `doctors.networks` | 3 batch 271 files |
+| 2c | **Eligibility Agent** | Reads each 271: Covered / Rejected / Coverage ended / Service not covered / Doctor out of network | 271 files | `eligibility_results` |
 | 3a | **Triage Agent** | For each problem, compares with the registration record and picks a route | `patients`, 271 reason codes | `rcm_work_queue` |
 | 3b | **Prior Auth Agent** | Queues authorizations for covered services that need one | `benefits`, `pa_documents` | Prior-auth queue |
 | 3c | RCM & front desk (people) | Approve agent fixes (a real-time 270 is resent), call patients, check the portal, approve prior auths | Work queue | Visits turn "verified" |
@@ -146,12 +146,12 @@ sequenceDiagram
     participant B as Biller
     participant U as Unity Catalog
     P->>S: Book a visit
-    U-->>S: doctors, plans
+    U-->>S: patients (PCP on file), doctors
     S->>E: Appointment (checked when within 7 days)
-    E->>H: Nightly X12 270, one file per insurer
-    H-->>E: X12 271: covered / rejected (AAA code)
+    E->>H: Nightly X12 270, one file per insurer, doctor NPI per patient
+    H-->>E: X12 271: covered / rejected (AAA) / in or out of network (EB12) / PCP (2120C)
     E->>U: eligibility_results
-    E->>T: Rejected or inactive visits
+    E->>T: Rejected, inactive or out-of-network visits
     T->>U: rcm_work_queue
     T->>R: Agent fix / call patient / check portal
     E->>A: Covered but needs prior auth
@@ -210,19 +210,19 @@ flowchart LR
 
 | Insurer | Visits sent | Covered | Rejected | Coverage ended | Not covered |
 |---|---:|---:|---:|---:|---:|
-| Cedar Health Plan | 9,916 | 8,729 | 591 | 596 | 0 |
-| Birch Mutual | 5,142 | 4,593 | 292 | 257 | 0 |
-| Maple Care | 4,942 | 3,688 | 299 | 219 | 736 |
-| **Total** | **20,000** | **17,010 (85%)** | **1,182** | **1,072** | **736** |
+| Cedar Health Plan | 9,880 | 8,638 | 598 | 644 | 0 |
+| Birch Mutual | 5,127 | 4,562 | 291 | 274 | 0 |
+| Maple Care | 4,993 | 3,744 | 293 | 241 | 715 |
+| **Total** | **20,000** | **16,944 (85%)** | **1,182** | **1,159** | **715** |
 
 | Work queue route | Visits | Share of problems |
 |---|---:|---:|
-| Agent fix, RCM approves (name, birth date or member ID typo) | 1,176 | 39% |
-| Front desk calls patient (coverage ended, service not covered) | 1,808 | 60% |
+| Agent fix, RCM approves (name, birth date or member ID typo) | 1,176 | 38% |
+| Front desk calls patient (coverage ended, service not covered) | 1,874 | 61% |
 | RCM checks payer portal (not found) | 6 | <1% |
-| **Total** | **2,990** | |
+| **Total** | **3,056** | |
 
-Also, 2,879 covered visits need prior authorization; the Prior Auth Agent queues these the night before.
+Also, 2,887 covered visits need prior authorization; the Prior Auth Agent queues these the night before.
 
 These numbers come from synthetic data, where the typo and coverage rates were set by us. Real rates must be measured in a pilot.
 
@@ -238,9 +238,9 @@ The estimate below is **an illustration built on assumptions, not a measured res
 |---|---:|---:|---:|---:|---:|
 | Insurance check (every visit) | 20,000 | 4 | 0 | 1,333 | $33,333 |
 | Typo rejections fixed by agent | 1,176 | 10 | 1 | 176 | $4,410 |
-| Front-desk calls prepared by agent | 1,808 | 8 | 5 | 90 | $2,260 |
-| Prior auths found the night before | 2,879 | 15 | 10 | 240 | $5,998 |
-| Coding a visit from the note | 17,010 | 6 | 2 | 1,134 | $28,350 |
+| Front-desk calls prepared by agent | 1,874 | 8 | 5 | 94 | $2,342 |
+| Prior auths found the night before | 2,887 | 15 | 10 | 241 | $6,015 |
+| Coding a visit from the note | 16,944 | 6 | 2 | 1,130 | $28,240 |
 | **Total per 20,000 visits** | | | | **≈ 2,970 hours** | **≈ $74,000** |
 
 That is about **74 staff-weeks of work per 20,000 visits** (at 40 hours a week).

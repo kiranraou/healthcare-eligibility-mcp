@@ -64,6 +64,44 @@ class EligibilityTest(unittest.TestCase):
         self.assertIn("AAA*Y**62*C~", block)
 
 
+class ProviderNetworkTest(unittest.TestCase):
+    def test_270_carries_each_booked_doctors_npi(self):
+        appts, _, batches = week()
+        for b in batches:
+            parsed = x12.parse_270(b["x270"])
+            sent = {s["trace"]: s["provider"]["npi"] for s in parsed["subscribers"]}
+            for a in appts:
+                if a["appt_id"] in b["appt_ids"]:
+                    self.assertEqual(sent[a["trace"]], a["npi"])
+
+    def test_scheduling_books_pcp_on_file_not_a_network_guess(self):
+        a = by_patient(agents.generate_week(M, T), "P-011")
+        self.assertEqual(a["doctor_id"], "D-05")  # PCP the patient gave at registration
+
+    def test_271_returns_network_status_and_hmo_pcp(self):
+        appts, _, _ = week()
+        hmo = by_patient(appts, "P-002")
+        self.assertTrue(hmo["elig"]["in_network"])
+        self.assertEqual(hmo["elig"]["pcp_name"], "Meera Iyer")
+        self.assertEqual(by_patient(appts, "P-001")["elig"]["pcp_npi"], "")  # PPO: no assigned PCP
+        out = by_patient(appts, "P-011")
+        self.assertEqual(out["bucket"], "out_of_network")
+        self.assertFalse(out["elig"]["in_network"])
+
+    def test_out_of_network_fix_rebooks_with_plan_pcp(self):
+        appts, el, _ = week()
+        a = by_patient(appts, "P-011")
+        item = agents.TriageAgent(M).triage(a)
+        self.assertEqual(item["route"], agents.ROUTE_FIX)
+        self.assertEqual(item["fix"]["doctor_id"], "D-01")
+        booked = {(x["doctor_id"], x["date"], x["time"]) for x in appts}
+        agents.apply_fix(M, a, item["fix"], booked, T)
+        self.assertEqual(a["npi"], "1000000011")
+        self.assertIn((a["doctor_id"], a["date"], a["time"]), booked)
+        el.check_one(a)
+        self.assertEqual(a["bucket"], "active")
+
+
 class TriageTest(unittest.TestCase):
     def test_routes(self):
         appts, el, _ = week()

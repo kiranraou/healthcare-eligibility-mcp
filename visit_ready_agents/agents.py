@@ -1,8 +1,9 @@
 """CareFlow AI agents: appointment to claim, the way a clinic's revenue cycle actually runs.
 
-Step 1  Scheduling Agent        help desk books the visit (in-network doctor for the plan on file)
+Step 1  Scheduling Agent        help desk books the visit with the patient's PCP on file or the doctor they ask for
 Step 2  Eligibility Agent       each night, one X12 270 batch per payer for visits in the next 7 days
-        Health Plan Agent       (payer side) answers with a 271 batch: active, inactive, not covered, or AAA rejections
+        Health Plan Agent       (payer side) answers with a 271 batch: active, inactive, not covered, doctor in or out
+                                of network (EB12), the plan's PCP (2120C), or AAA rejections
         Triage Agent            sorts every rejection: fix it (RCM approves the resubmission), front desk calls
                                 the patient, or RCM checks the payer portal by hand
         Prior Auth Agent        queues services the 271 says need authorization
@@ -27,10 +28,12 @@ import x12
 WINDOW_DAYS = 7  # payers answer eligibility for dates of service up to 7 days out
 SLOTS = ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"]
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+BUCKETS = ("active", "rejected", "inactive", "not_covered", "out_of_network")
+PROBLEMS = ("rejected", "inactive", "not_covered", "out_of_network")  # buckets the Triage Agent works
 ROUTE_FIX, ROUTE_DESK, ROUTE_PORTAL = "Agent fix, RCM approves", "Front desk calls patient", "RCM checks payer portal"
 
 AGENT_CARDS = [
-    ("Scheduling Agent", "Step 1 · Book visit", "Books the earliest in-network doctor for the plan on file. Visits more than 7 days out wait for the eligibility window."),
+    ("Scheduling Agent", "Step 1 · Book visit", "Books the patient's PCP on file for primary care, or the doctor the patient asks for. The insurer, not the clinic, confirms the network in the 271. Visits more than 7 days out wait for the eligibility window."),
     ("Eligibility Agent", "Step 2 · Check insurance", "Each night builds one X12 270 batch per payer for visits in the next 7 days, sends it and reads the 271 batch. Also runs one real-time 270 for urgent visits and resubmissions."),
     ("Health Plan Agent", "Step 2 · Check insurance (insurer side)", "Answers each subscriber in the 270: coverage and benefits, or an AAA rejection (name, birth date, member ID, not found, date window)."),
     ("Triage Agent", "Step 3 · Fix problems", "Reads each rejection's reason code, compares the appointment with the registration record and routes it: fix and resubmit, front desk call, or payer portal check."),
@@ -49,6 +52,8 @@ class Master:
         self.benefits = {(b["plan_id"], b["cpt"]): b for b in tables["benefits"]}
         self.cpt = {c["cpt"]: c for c in tables["cpt_codes"]}
         self.icd = {c["code"]: c for c in tables["icd10_codes"]}
+        self.doctors = {d["doctor_id"]: d for d in tables["doctors"]}
+        self.doctor_by_npi = {d["npi"]: d for d in tables["doctors"]}
         self.docs: dict[str, list[str]] = {}
         for d in tables["pa_documents"]:
             self.docs.setdefault(d["cpt"], []).append(d["document"])
@@ -61,16 +66,33 @@ def in_window(appt_date: str, today: date) -> bool:
 # ---------------------------------------------------------------- Step 1: scheduling
 
 
+def provider_of(doctor: dict) -> dict:
+    """A doctor as an X12 provider (NM1 last, first, NPI)."""
+    parts = doctor["name"].replace("Dr. ", "").split()
+    return {"npi": doctor["npi"], "first": parts[0], "last": " ".join(parts[1:])}
+
+
 class SchedulingAgent:
+    """Books like a help desk does: the doctor the patient asks for, else their PCP on file for primary care,
+    else the first open slot in that specialty. It does not decide network status: the payer answers that in the 271."""
+
     def __init__(self, m: Master) -> None:
         self.m = m
 
-    def book(self, cpt: str, payer_id: str, preferred: str, booked: set, today: date) -> dict:
-        plan = self.m.plan_by_payer.get(payer_id)
+    def choose_doctor(self, cpt: str, patient_id: str = "", doctor_id: str = "") -> tuple[list[dict], str]:
         spec = self.m.cpt[cpt]["specialty"]
-        doctors = [d for d in self.m.t["doctors"] if d["specialty"] == spec and (not plan or plan["plan_id"] in d["networks"].split("|"))]
+        if doctor_id in self.m.doctors and self.m.doctors[doctor_id]["specialty"] == spec:
+            return [self.m.doctors[doctor_id]], "requested by the patient"
+        pcp = self.m.patients.get(patient_id, {}).get("pcp_doctor_id", "")
+        if pcp in self.m.doctors and self.m.doctors[pcp]["specialty"] == spec:
+            return [self.m.doctors[pcp]], "PCP on file"
+        return [d for d in self.m.t["doctors"] if d["specialty"] == spec], f"first open {spec} slot"
+
+    def book(self, cpt: str, preferred: str, booked: set, today: date, patient_id: str = "", doctor_id: str = "") -> dict:
+        doctors, why = self.choose_doctor(cpt, patient_id, doctor_id)
+        spec = self.m.cpt[cpt]["specialty"]
         if not doctors:
-            return {"booked": False, "reason": f"No in-network {spec} doctor for this plan."}
+            return {"booked": False, "reason": f"No {spec} doctor at the clinic."}
         start = max(date.fromisoformat(preferred), today)
         for offset in range(60):
             day = start + timedelta(days=offset)
@@ -78,7 +100,7 @@ class SchedulingAgent:
                 for d in doctors:
                     if WEEKDAYS[day.weekday()] in d["days"].split("|") and (d["doctor_id"], day.isoformat(), slot) not in booked:
                         return {"booked": True, "doctor_id": d["doctor_id"], "doctor": d["name"], "npi": d["npi"],
-                                "specialty": spec, "date": day.isoformat(), "time": slot}
+                                "specialty": spec, "date": day.isoformat(), "time": slot, "why": why}
         return {"booked": False, "reason": "No free slot in the next 60 days."}
 
 
@@ -96,7 +118,7 @@ def generate_week(m: Master, today: date, extra: int = 50, rng_seed: int = 11) -
     sched = SchedulingAgent(m)
     typed = {"P-007": {"last": "NIAR"}, "P-008": {"dob": "1975-12-30"}, "P-009": {"member_id": "M009"}}  # help desk typos
     named = [("P-001", "99213", 1), ("P-002", "73721", 2), ("P-005", "99214", 1), ("P-003", "99213", 3), ("P-004", "97110", 2),
-             ("P-007", "99213", 1), ("P-008", "71046", 4), ("P-009", "99213", 2), ("P-010", "99213", 5), ("P-006", "99213", 9)]
+             ("P-007", "99213", 1), ("P-008", "71046", 4), ("P-009", "99213", 2), ("P-010", "99213", 5), ("P-006", "99213", 9), ("P-011", "99213", 2)]
     named = [n for n in named if n[0] in m.patients]
     extra_patients = [p for p in m.t["patients"] if p["patient_id"] >= "P-100"]
     wanted = named + [(rng.choice(extra_patients)["patient_id"], rng.choice(["99213", "99213", "99213", "71046", "99214", "97110"]),
@@ -116,7 +138,7 @@ def generate_week(m: Master, today: date, extra: int = 50, rng_seed: int = 11) -
                 req["dob"] = req["dob"][:8] + f"{(int(req['dob'][8:]) % 28) + 1:02d}"
             elif r < 0.13:  # member ID typed without the dash
                 req["member_id"] = req["member_id"].replace("-", "")
-        slot = sched.book(cpt, req["payer_id"], (today + timedelta(days=offset)).isoformat(), booked, today)
+        slot = sched.book(cpt, (today + timedelta(days=offset)).isoformat(), booked, today, patient_id=pid)
         if slot["booked"]:
             booked.add((slot["doctor_id"], slot["date"], slot["time"]))
             out.append(new_appointment(f"A-{1001 + i}", req, slot, m))
@@ -149,13 +171,18 @@ class HealthPlanAgent:
         cpts = [c for c, row in self.m.cpt.items() if row["service_type"] == req["service_type"]]
         code = "99213" if req["service_type"] == "98" else (cpts[0] if cpts else "")
         active = mem["coverage_start"] <= req["service_date"] <= mem["coverage_end"]
-        return x12.subscriber_271(req, member=mem, plan=plan, benefit=self.m.benefits.get((plan["plan_id"], code)), active=active)
+        doc = self.m.doctor_by_npi.get((req.get("provider") or {}).get("npi", ""))
+        in_network = bool(doc) and plan["plan_id"] in doc["networks"].split("|")  # the payer's own network directory
+        pcp_doc = self.m.doctor_by_npi.get(mem.get("pcp_npi", ""))
+        return x12.subscriber_271(req, member=mem, plan=plan, benefit=self.m.benefits.get((plan["plan_id"], code)), active=active,
+                                  in_network=in_network, pcp=provider_of(pcp_doc) if pcp_doc else None)
 
     def respond(self, x270: str, control: int = 1) -> str:
         req = x12.parse_270(x270)
         payer = self.m.plan_by_payer[req["payer_id"]]
         blocks = [self.decide(s, req["payer_id"]) for s in req["subscribers"]]
-        return x12.build_271(blocks, payer["payer"], req["payer_id"], "R" + str(control), control)
+        return x12.build_271(blocks, payer["payer"], req["payer_id"], "R" + str(control), control,
+                             providers=[s.get("provider") for s in req["subscribers"]])
 
 
 def status_of(r: dict) -> tuple[str, str]:
@@ -166,6 +193,8 @@ def status_of(r: dict) -> tuple[str, str]:
         return f"Inactive: coverage ended {r['coverage_end']}", "inactive"
     if r["covered"] is False:
         return "Active, service not covered", "not_covered"
+    if r["in_network"] is False:
+        return "Active, doctor out of network", "out_of_network"
     if r["auth_required"]:
         return "Active, prior auth required", "active"
     return "Active", "active"
@@ -176,8 +205,9 @@ class EligibilityAgent:
         self.m, self.payer, self.control = m, payer_agent, 0
 
     def _request(self, a: dict) -> dict:
+        doc = self.m.doctors.get(a["doctor_id"]) or {"name": a["doctor"], "npi": a["npi"]}
         return {"trace": a["trace"], "member_id": a["member_id"], "first": a["first"], "last": a["last"], "dob": a["dob"],
-                "service_date": a["date"], "service_type": self.m.cpt[a["cpt"]]["service_type"]}
+                "service_date": a["date"], "service_type": self.m.cpt[a["cpt"]]["service_type"], "provider": provider_of(doc)}
 
     def _send(self, appts: list[dict], payer_id: str, via: str) -> dict:
         self.control += 1
@@ -192,7 +222,7 @@ class EligibilityAgent:
             r = results.get(a["trace"])
             a["elig"], a["checked_via"] = r, via
             a["elig_status"], a["bucket"] = status_of(r)
-        counts = {b: sum(a["bucket"] == b for a in appts) for b in ("active", "rejected", "inactive", "not_covered")}
+        counts = {b: sum(a["bucket"] == b for a in appts) for b in BUCKETS}
         return {"ref": ref, "payer": payer["payer"], "payer_id": payer_id, "x270": x270, "x271": x271, "sent": len(appts),
                 "via": via, "appt_ids": [a["appt_id"] for a in appts], **counts}
 
@@ -254,6 +284,22 @@ class TriageAgent:
         elif code == "62":
             item.update(route=ROUTE_DESK, finding="The visit date is outside the payer's 7-day inquiry window.",
                         action="No call needed: the nightly batch will check it once the visit is within 7 days.")
+        elif a["bucket"] == "out_of_network":
+            plan_name, spec = r["plan_name"], a["specialty"]
+            pcp = self.m.doctor_by_npi.get(r.get("pcp_npi", ""))
+            reg_pcp = self.m.doctors.get(reg.get("pcp_doctor_id", ""), {})
+            if pcp and pcp["specialty"] == spec and pcp["npi"] != a["npi"]:
+                stale = f" The clinic's registration record still lists {reg_pcp['name']} as PCP." if reg_pcp and reg_pcp["npi"] != pcp["npi"] else ""
+                item.update(route=ROUTE_FIX, fix={"doctor_id": pcp["doctor_id"], "doctor": pcp["name"], "npi": pcp["npi"]},
+                            finding=f"The insurer's 271 says {a['doctor']} (NPI {a['npi']}) is out of network for {plan_name}, "
+                                    f"and lists the patient's PCP as {pcp['name']} (NPI {pcp['npi']}).{stale}",
+                            action=f"Move the visit to {pcp['name']}, update the PCP on the registration record, and resend a real-time 270.")
+            else:
+                plan = self.m.plan_by_payer.get(a["payer_id"], {})
+                options = [d["name"] for d in self.m.t["doctors"] if d["specialty"] == spec and plan.get("plan_id") in d["networks"].split("|")]
+                item.update(route=ROUTE_DESK, finding=f"The insurer's 271 says {a['doctor']} (NPI {a['npi']}) is out of network for {plan_name}.",
+                            action=f"Call {phone}: offer an in-network {spec} doctor ({', '.join(options) or 'none at this clinic'}), "
+                                   "or explain the out-of-network cost before the visit.")
         elif a["bucket"] == "inactive":
             item.update(route=ROUTE_DESK, finding=f"Coverage ended {r['coverage_end']}.",
                         action=f"Call {phone} before the visit: ask for new insurance, or offer self-pay or rescheduling.")
@@ -263,6 +309,20 @@ class TriageAgent:
             item.update(route=ROUTE_DESK, finding=f"{a['service']} is not covered by {r['plan_name']}.",
                         action=f"Call {phone}: self-pay estimate ${float(b.get('allowed_amount') or 0):,.2f} at the clinic rate, or offer another service.")
         return item
+
+
+def apply_fix(m: Master, a: dict, fix: dict, booked: set, today: date) -> dict:
+    """Apply an approved fix. A doctor change rebooks the visit with that doctor, on the same day if a slot is free."""
+    if "doctor_id" in fix and fix["doctor_id"] != a["doctor_id"]:
+        old = (a["doctor_id"], a["date"], a["time"])
+        slot = SchedulingAgent(m).book(a["cpt"], a["date"], booked - {old}, today, doctor_id=fix["doctor_id"])
+        if slot["booked"]:
+            booked.discard(old)
+            booked.add((slot["doctor_id"], slot["date"], slot["time"]))
+            a.update(doctor_id=slot["doctor_id"], doctor=slot["doctor"], npi=slot["npi"], date=slot["date"], time=slot["time"])
+        return a
+    a.update(fix)
+    return a
 
 
 class PriorAuthAgent:

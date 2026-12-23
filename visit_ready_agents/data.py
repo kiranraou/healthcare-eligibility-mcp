@@ -4,8 +4,8 @@ Eight Delta tables in Databricks (created by the setup notebook), read by the ap
 If they can't be reached, the app builds the same rows in memory, so the demo always runs.
 
 Two views of a person, as in real life:
-  members   the health plan's roster (what the payer checks a 270 against)
-  patients  the clinic's registration record (name, birth date and member ID from the insurance card)
+  members   the health plan's roster (what the payer checks a 270 against), incl. the plan-assigned PCP for HMO members
+  patients  the clinic's registration record (name, birth date, member ID from the insurance card, PCP the patient named)
 Appointments are typed by the help desk, so they can carry typos that the payer rejects.
 Dates are relative to today so the demo never goes stale.
 """
@@ -62,14 +62,19 @@ def seed(today: date | None = None, extra_people: int = 40, rng_seed: int = 7) -
         ("P-008", "JAMES", "CARTER", "1975-12-03", "M-008", "BASIC", (-200, 165), 400, True),
         ("P-009", "KENJI", "SATO", "1993-06-21", "M-009", "HMO_SILVER", (-200, 165), 1500, True),
         ("P-010", "ELENA", "ROSSI", "1982-08-17", "M-310", "PPO_GOLD", (-200, 165), 0, False),  # changed plans: payer has no record
+        ("P-011", "SOFIA", "KHAN", "1986-04-09", "M-011", "HMO_SILVER", (-200, 165), 600, True),  # registration still has her old PCP
     ]
+    # PCP the patient gave at registration, and the PCP the HMO assigned (PPO and BASIC plans assign none)
+    reg_pcp = {"P-005": "D-05", "P-006": "D-05", "P-008": "D-05", "P-011": "D-05"}
+    doc_npi = {"D-01": "1000000011", "D-05": "1000000052"}
     members, patients = [], []
     for pid, first, last, dob, mid, plan, (a, b), met, on_roster in named:
         patients.append({"patient_id": pid, "first_name": first, "last_name": last, "dob": dob, "member_id": mid,
-                         "payer_id": payer_of[plan], "phone": f"555-01{pid[-2:]}"})
+                         "payer_id": payer_of[plan], "phone": f"555-01{pid[-2:]}", "pcp_doctor_id": reg_pcp.get(pid, "D-01")})
         if on_roster:
             members.append({"member_id": mid, "first_name": first, "last_name": last, "dob": dob, "plan_id": plan,
-                            "coverage_start": _d(t, a), "coverage_end": _d(t, b), "deductible_met": met})
+                            "coverage_start": _d(t, a), "coverage_end": _d(t, b), "deductible_met": met,
+                            "pcp_npi": doc_npi["D-01"] if plan == "HMO_SILVER" else ""})
     for i in range(extra_people):
         pid, mid = f"P-{100 + i:03d}", f"M-{100 + i:03d}"
         first, last = rng.choice(FIRST).upper(), rng.choice(LAST).upper()
@@ -77,11 +82,13 @@ def seed(today: date | None = None, extra_people: int = 40, rng_seed: int = 7) -
         plan = rng.choice(["PPO_GOLD", "PPO_GOLD", "HMO_SILVER", "BASIC"])
         ended = rng.random() < 0.06
         deductible = {"PPO_GOLD": 500, "HMO_SILVER": 1500, "BASIC": 1000}[plan]
+        pcp = "D-01" if plan == "HMO_SILVER" or i % 3 else "D-05"
         patients.append({"patient_id": pid, "first_name": first, "last_name": last, "dob": dob, "member_id": mid,
-                         "payer_id": payer_of[plan], "phone": f"555-02{i:02d}"})
+                         "payer_id": payer_of[plan], "phone": f"555-02{i:02d}", "pcp_doctor_id": pcp})
         members.append({"member_id": mid, "first_name": first, "last_name": last, "dob": dob, "plan_id": plan,
                         "coverage_start": _d(t, -300), "coverage_end": _d(t, -rng.randint(1, 20) if ended else 200),
-                        "deductible_met": rng.choice([0, deductible // 2, deductible])})
+                        "deductible_met": rng.choice([0, deductible // 2, deductible]),
+                        "pcp_npi": doc_npi[pcp] if plan == "HMO_SILVER" else ""})
     cpt = [  # cpt, description, service_type (X12 EQ01), specialty, bookable, keywords for procedures done in the visit
         ("99213", "Office visit, established patient, low complexity", "98", "Family Medicine", True, ""),
         ("99214", "Office visit, established patient, moderate complexity", "98", "Orthopedics", True, ""),
@@ -97,7 +104,7 @@ def seed(today: date | None = None, extra_people: int = 40, rng_seed: int = 7) -
         for plan, amount in zip(("PPO_GOLD", "HMO_SILVER", "BASIC"), amounts):
             benefits.append((plan, code, not (plan == "HMO_SILVER" and code == "97110"), code == "73721", amount,
                              code in ("99213", "99214")))
-    doctors = [  # doctor_id, name, specialty, npi (synthetic), networks, days
+    doctors = [  # doctor_id, name, specialty, npi (synthetic), networks (the payers' network directories), days
         ("D-01", "Dr. Meera Iyer", "Family Medicine", "1000000011", "PPO_GOLD|HMO_SILVER|BASIC", "Mon|Tue|Wed|Thu|Fri"),
         ("D-05", "Dr. Paul Mendes", "Family Medicine", "1000000052", "PPO_GOLD|BASIC", "Mon|Tue|Wed|Thu|Fri"),
         ("D-02", "Dr. Samuel Ortiz", "Orthopedics", "1000000029", "PPO_GOLD|HMO_SILVER", "Mon|Wed|Fri"),
